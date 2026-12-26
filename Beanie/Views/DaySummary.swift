@@ -11,21 +11,15 @@ struct DaySummary: View {
         // Beads of one size on both strands, small enough for the longer one.
         let slots = max(8, day.feeds, day.diapers)
         let columns = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14)) : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
-        VStack(alignment: .leading, spacing: 6) {
-            if let age = Self.age(born: store.born, on: day.start) {
-                HStack(spacing: 8) {
-                    Text(age).font(.subheadline.weight(.bold)).foregroundStyle(.quiet)
-                    Image(.mascot).resizable().frame(width: 34, height: 36).accessibilityHidden(true)
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            columns {
-                fact(day.feeds, day.feeds == 1 ? "feed" : "feeds", .feedText, .feeds, day.feedsInOrder, slots, day.feedDetails(in: store.unit))
-                fact(day.diapers, day.diapers == 1 ? "diaper" : "diapers", .diaperText, .diapers, day.diapersInOrder, slots, day.diaperDetails)
-            }
+        columns {
+            fact(day.feeds, day.feeds == 1 ? "feed" : "feeds", .feedText, .feeds, day.feedsInOrder, slots, day.feedDetails(in: store.unit))
+            fact(day.diapers, day.diapers == 1 ? "diaper" : "diapers", .diaperText, .diapers, day.diapersInOrder, slots, day.diaperDetails)
         }
         .fontDesign(.rounded)
         .padding(.vertical, 8)
+        // VoiceOver doesn't see what's in the page's large title, so it's said here.
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel([day.title(today: store.today), Self.age(born: store.born, on: day.start)].compactMap(\.self).joined(separator: ", "))
     }
 
     private func fact(_ count: Int, _ name: String, _ color: Color, _ shades: Shades, _ marks: [Day.Mark], _ slots: Int, _ details: [Day.Detail]) -> some View {

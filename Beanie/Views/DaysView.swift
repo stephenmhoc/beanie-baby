@@ -94,6 +94,19 @@ struct DayView: View {
         .background(.ground)
         .navigationTitle(day.title(today: store.today))
         .toolbarTitleDisplayMode(.inlineLarge)
+        .toolbar {
+            ToolbarItem(placement: .largeTitle) {
+                HStack(spacing: 8) {
+                    Text(day.title(today: store.today)).font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    if let age = DaySummary.age(born: store.born, on: day.start) {
+                        Text(age).font(.subheadline.weight(.bold)).foregroundStyle(.quiet).lineLimit(1).fixedSize()
+                        Image(.mascot).resizable().frame(width: 38, height: 40).accessibilityHidden(true)
+                    }
+                }
+                .fontDesign(.rounded)
+            }
+        }
         .safeAreaInset(edge: .bottom) {
             if let toast = store.toast { ToastView(toast: toast).padding(.horizontal, 16) }
         }

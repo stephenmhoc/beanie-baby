@@ -134,7 +134,7 @@ final class BeanieUITests: XCTestCase {
 
         app.buttons["Days"].tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Today'")).firstMatch.tap()
-        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'old'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH 'old'")).firstMatch.waitForExistence(timeout: 5))
         let saved = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Bad latch, better after a break'")).firstMatch
         XCTAssert(saved.waitForExistence(timeout: 5))
         capture("23 today page")
@@ -145,10 +145,15 @@ final class BeanieUITests: XCTestCase {
         app.buttons["Close"].tap()
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Yesterday'")).firstMatch.tap()
-        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'old'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH 'old'")).firstMatch.waitForExistence(timeout: 5))
         capture("25 yesterday")
         app.swipeUp()
         capture("25 yesterday more")
+        // A long title beside the age.
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label MATCHES '.*day, .*feeds.*' AND NOT label BEGINSWITH 'Today' AND NOT label BEGINSWITH 'Yesterday'")).element(boundBy: 1).tap()
+        sleep(1)
+        capture("28 weekday")
     }
 
     func testTheNightGoesOnAfterMidnight() {
