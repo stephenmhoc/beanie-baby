@@ -65,10 +65,13 @@ struct NoteReader {
             return nil
         }
         let written = year.map { $0 < 100 ? $0 + 2000 : $0 }
-        let parts = DateComponents(year: written ?? calendar.component(.year, from: now), month: month, day: number)
-        guard parts.isValidDate(in: calendar), let date = calendar.date(from: parts) else { return nil }
-        let past = written == nil && date > now ? calendar.date(byAdding: .year, value: -1, to: date)! : date
-        return (past, String(rest.trimmingPrefix(/[\s:,.\-–—]+/)))
+        let thisYear = calendar.component(.year, from: now)
+        let dates = (written.map { [$0] } ?? [thisYear, thisYear - 1]).compactMap { year -> Date? in
+            let parts = DateComponents(year: year, month: month, day: number)
+            return parts.isValidDate(in: calendar) ? calendar.date(from: parts) : nil
+        }
+        guard let date = dates.first(where: { $0 <= now }) ?? dates.first else { return nil }
+        return (date, String(rest.trimmingPrefix(/[\s:,.\-–—]+/)))
     }
 
     private struct Clock {
@@ -81,7 +84,8 @@ struct NoteReader {
             guard let hour = hour.flatMap({ Int($0) }), (0...23).contains(hour) else { return nil }
             self.hour = hour
             self.minute = minute.flatMap { Int($0) } ?? 0
-            isPM = half.map { $0.lowercased() == "p" }
+            // 00:30 and 15:00 can only be one thing.
+            isPM = half.map { $0.lowercased() == "p" } ?? (hour == 0 || hour > 12 ? hour >= 12 : nil)
             guard (0...59).contains(self.minute) else { return nil }
         }
 
@@ -143,6 +147,11 @@ struct NoteReader {
     private mutating func read(_ line: String) {
         let time = /(?:^|\b(?:at|around|about)\s+|~\s*)(\d{1,2})(?::(\d\d))?\s*(?:([ap])\.?m\b\.?)?(?:\s*(?:-|–|—|to)\s*(?:(\d{1,2}):(\d\d)\s*(?:([ap])\.?m\b\.?)?|(\d{1,2})\s*([ap])\.?m\b\.?))?/.ignoresCase()
         var text = line.lowercased().replacing("’", with: "'").replacing(/(\d)\.(\d\d)(?=\s*[ap]\.?m\b)/) { "\($0.1):\($0.2)" }
+            .replacing(/(\d)([ap])\b/) { "\($0.1)\($0.2)m" }
+            .replacing(/\bl\b/, with: "left").replacing(/\br\b/, with: "right")
+            .replacing(/(?:(\d+)\s+)?([1-3])\/([248])(?=\s*(?:oz|ml|cc)\b)/) { "\((Double($0.1 ?? "0") ?? 0) + Double($0.2)! / Double($0.3)!)" }
+            // Whatever there wasn't any of.
+            .replacing(/\b(?:no|not|hasn't|haven't|didn't|without)\s+(?:\w+\s+){0,2}(?:pee|poop|wet|dirty|bm)\w*(?:\s*(?:or|nor|and|\/)\s*(?:pee|poop|wet|dirty|bm)\w*)?/, with: " ")
         var when: When?
         for match in text.matches(of: time) {
             let end = Clock(match.4 ?? match.7, match.5, match.6 ?? match.8)
@@ -223,7 +232,7 @@ struct NoteReader {
         // "10 min left, 15 min right" already says it all.
         if parts.count > 1 { return parts.reduce(0, +) }
         if text.contains(/each side|the other/) { minutes *= 2 }
-        if text.contains(/\bx\s*2\b|\btwice\b|\bcouple\b/) { minutes *= 2 }
+        if text.contains(/\bx\s*2\b|(?:min\w*|sides?),?\s+twice\b|\bcouple (?:of )?(?:\w+ )?\d/) { minutes *= 2 }
         return minutes
     }
 
@@ -232,7 +241,6 @@ struct NoteReader {
             guard let match = text.firstMatch(of: words) else { return 0 }
             return min(match.1.flatMap { Int($0) } ?? 1, 20)
         }
-        if text.contains(/\b(?:no|not|hasn't|haven't|didn't|without)\s+(?:\w+\s+){0,2}(?:pee|poop|wet|dirty|bm)/) { return }
         let pees = count(/(?:(\d+)\s*)?\b(?:pees?|peed|wet|urine)\b/.ignoresCase())
         // With an amount, "BM" is breast milk.
         let isMilk = text.contains(/\d\s*(?:ml|cc|oz)\b/)

@@ -15,6 +15,10 @@ struct GlanceView: View {
     var family: WidgetFamily?
 
     var body: some View {
+        if moment.isReady { glance } else { Text("Open Beanie Baby to start").font(.headline).fontDesign(.rounded).multilineTextAlignment(.center) }
+    }
+
+    @ViewBuilder private var glance: some View {
         let today = moment.log.since(moment.date)
         switch family ?? environmentFamily {
         case .accessoryRectangular:

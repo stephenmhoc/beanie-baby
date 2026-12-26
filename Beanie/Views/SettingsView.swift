@@ -59,6 +59,7 @@ struct SettingsView: View {
                 // Only for a stray second log. The one log people rely on has no such button.
                 if store.babies.count > 1 {
                     Button("Remove \(store.logTitle)", role: .destructive) { asksToRemove = true }
+                        .disabled(isWorking)
                         .fontDesign(.rounded)
                         .listRowBackground(Color.card)
                         .confirmationDialog("Remove \(store.logTitle)?", isPresented: $asksToRemove, titleVisibility: .visible) {
@@ -160,7 +161,9 @@ struct SettingsView: View {
     private func removeLog() {
         // Whatever is in the field belongs to the log that's going.
         babyName = loadedName
+        isWorking = true
         Task {
+            defer { isWorking = false }
             do {
                 try await store.removeLog()
                 dismiss()

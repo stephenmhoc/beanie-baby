@@ -29,15 +29,22 @@ struct Moments: TimelineProvider {
     func placeholder(in context: Context) -> Moment { Moment(date: .now, log: Self.example) }
 
     func getSnapshot(in context: Context, completion: @escaping (Moment) -> Void) {
-        completion(Moment(date: .now, log: context.isPreview ? Self.example : Log(Snapshot.load()?.entries ?? [])))
+        completion(context.isPreview ? placeholder(in: context) : moment(.now, Snapshot.load()))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<Moment>) -> Void) {
-        let log = Log(Snapshot.load()?.entries ?? [])
-        // Each minute while it matters most, then every ten.
-        let minutes = Array(0..<120) + Array(stride(from: 120, through: 720, by: 10))
+        let snapshot = Snapshot.load()
         let now = Date.now
-        completion(Timeline(entries: minutes.map { Moment(date: now + Double($0) * 60, log: log) }, policy: .atEnd))
+        // Each minute while it matters most, then every ten, and on the dot at midnight, when the counts start again.
+        var dates = (Array(0..<60) + Array(stride(from: 60, through: 480, by: 10))).map { now + Double($0) * 60 }
+        if let midnight = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now)), midnight < dates.last! {
+            dates = (dates + [midnight]).sorted()
+        }
+        completion(Timeline(entries: dates.map { moment($0, snapshot) }, policy: .atEnd))
+    }
+
+    private func moment(_ date: Date, _ snapshot: Snapshot?) -> Moment {
+        Moment(date: date, log: Log(snapshot?.entries ?? []), isReady: snapshot != nil)
     }
 
     private static var example: Log {

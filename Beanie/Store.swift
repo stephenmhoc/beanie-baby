@@ -11,6 +11,7 @@ import WidgetKit
 final class Store {
     struct Toast: Equatable {
         let id = UUID()
+        let at = Date.now
         let message: String
         var canUndo = true
     }
@@ -128,6 +129,8 @@ final class Store {
     }
 
     func refreshToday() {
+        // Logged from a widget a while ago: no longer news.
+        if let toast, toast.at < .now - 60 { dismissToast() }
         today = .now
         reload()
     }
@@ -234,24 +237,26 @@ final class Store {
         let arrived = babies.first { $0.id != started && !knownBabies.contains($0.id!) }
         knownBabies = Set(babies.compactMap(\.id))
         guard let arrived, let empty = babies.first(where: { $0.id == started }), !isShared(empty),
-              (empty.entries?.count ?? 0) == 0, (try? container.fetchShares(matching: [empty.objectID]))?.isEmpty ?? true else { return }
-        choose(arrived)
+              (empty.entries?.count ?? 0) == 0 else { return }
+        // Not if someone may have been invited to it. Only the real log can be asked.
+        guard !feedsWidgets || (try? container.fetchShares(matching: [empty.objectID]))?.isEmpty == true else { return }
+        // Two empty logs started on two phones mustn't each give way to the other.
+        guard isShared(arrived) || (arrived.entries?.count ?? 0) > 0 || (arrived.createdAt ?? .now) < (empty.createdAt ?? .now) else { return }
         context.delete(empty)
-        save()
+        if save() { choose(arrived) }
     }
 
     /// For a second log nobody needs. Ours goes for everyone; one shared with us only leaves this phone's account.
     func removeLog() async throws {
         guard let baby, let other = babies.first(where: { $0 != baby }) else { return }
-        choose(other)
         if isShared(baby) {
-            guard let zone = container.recordID(for: baby.objectID)?.zoneID, let sharedStore else { throw InviteError.noLink }
+            guard let zone = container.recordID(for: baby.objectID)?.zoneID, let sharedStore else { throw InviteError.notRemoved }
             _ = try await container.purgeObjectsAndRecordsInZone(with: zone, in: sharedStore)
-            reload()
         } else {
             context.delete(baby)
-            save()
+            guard save() else { throw InviteError.notRemoved }
         }
+        choose(other)
     }
 
     func choose(_ baby: Baby) {
@@ -297,10 +302,17 @@ final class Store {
         guard add(entry) else { return nil }
         // Usually nobody has the app open, so ask for the time to send it on to the others.
         let app = UIApplication.shared
-        let task = app.beginBackgroundTask()
+        var task = UIBackgroundTaskIdentifier.invalid
+        let end = {
+            guard task != .invalid else { return }
+            app.endBackgroundTask(task)
+            task = .invalid
+        }
+        // iOS may want the time back sooner, and closes apps that don't give it.
+        task = app.beginBackgroundTask { MainActor.assumeIsolated(end) }
         Task {
             try? await Task.sleep(for: .seconds(20))
-            app.endBackgroundTask(task)
+            end()
         }
         return "Saved \(describe(entry))"
     }
@@ -437,8 +449,9 @@ final class Store {
 
     private func publish() {
         // Two or three days' worth: enough for today and the last of each.
-        let snapshot = Snapshot(babyName: babyName, entries: Array(log.entries.prefix(60)))
-        guard feedsWidgets, snapshot != published else { return }
+        guard feedsWidgets else { return }
+        let snapshot = Snapshot(entries: log.entries.prefix(60).map { LogEntry(id: $0.id, kind: $0.kind, amount: $0.amount, at: $0.at, by: "") })
+        guard snapshot != published ?? Snapshot.load() else { return }
         published = snapshot
         snapshot.save()
         WidgetCenter.shared.reloadAllTimelines()
@@ -454,12 +467,13 @@ final class Store {
     }
 
     enum InviteError: LocalizedError {
-        case noAccount, notOwner, noLink
+        case noAccount, notOwner, noLink, notRemoved
 
         var errorDescription: String? {
             switch self {
             case .noAccount: "Sign in to iCloud in Settings, then try again."
             case .notOwner: "Only the person who started this log can invite others."
+            case .notRemoved: "That log couldn’t be removed. Please try again."
             case .noLink: "iCloud didn’t give us a link. Please try again."
             }
         }
@@ -476,6 +490,10 @@ final class Store {
         guard toast == nil, let baby, !isGuest, let share else { return }
         let joined = share.participants.filter { $0.role != .owner && $0.acceptanceStatus == .accepted }
         let key = "joined \(baby.id?.uuidString ?? "")"
+        // On a new phone, everyone who joined long ago isn't news.
+        if defaults.stringArray(forKey: key) == nil, baby.id?.uuidString != defaults.string(forKey: "startedHere") {
+            return defaults.set(joined.map(\.participantID), forKey: key)
+        }
         let known = Set(defaults.stringArray(forKey: key) ?? [])
         guard Set(joined.map(\.participantID)) != known else { return }
         defaults.set(joined.map(\.participantID), forKey: key)
@@ -518,7 +536,14 @@ final class Store {
         var failure: Error = InviteError.noLink
         for (attempt, wait) in [0, 1, 3, 5].enumerated() {
             try await Task.sleep(for: .seconds(wait))
-            let share = if let existing = self.share { existing } else { try await container.share([baby], to: nil).1 }
+            var share: CKShare
+            do {
+                share = if let existing = self.share { existing } else { try await container.share([baby], to: nil).1 }
+            } catch {
+                Self.logger.error("Sharing the log failed: \(error)")
+                failure = error
+                continue
+            }
             let guest = CKShare.Participant.oneTimeURLParticipant()
             var wasSaved = false
             do {
@@ -530,6 +555,7 @@ final class Store {
                 guest.permission = .readWrite
                 share.addParticipant(guest)
                 let saved = try await container.persistUpdatedShare(share, in: privateStore)
+                share = saved
                 wasSaved = true
                 if let url = saved.oneTimeURL(for: guest.participantID) {
                     return Invite(id: guest.participantID, url: url, title: title)

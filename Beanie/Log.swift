@@ -74,6 +74,9 @@ struct LogEntry: Identifiable, Equatable, Codable, Sendable {
 
     func amountText(in unit: VolumeUnit) -> String { kind.text(kind.shown(amount, in: unit), in: unit) }
 
+    /// Newest first. Every phone has to agree, also on which of two copies to show: one that names the milk, then the larger.
+    fileprivate var order: (Date, String, Int, Double, String) { (at, id.uuidString, kind == .handFed ? 0 : 1, amount, kind.rawValue) }
+
     /// This entry with only what differs between two others, so two people's edits to different parts both survive.
     func applying(changesFrom a: LogEntry, to b: LogEntry) -> LogEntry {
         var new = self
@@ -124,7 +127,7 @@ struct Log: Equatable, Sendable {
     init(_ entries: [LogEntry] = [], calendar: Calendar = .current) {
         // Deleting on one phone while editing on another can leave two copies of an entry. It still happened once.
         var seen = Set<UUID>()
-        self.entries = entries.sorted { ($0.at, $0.id.uuidString) > ($1.at, $1.id.uuidString) }.filter { seen.insert($0.id).inserted }
+        self.entries = entries.sorted { $0.order > $1.order }.filter { seen.insert($0.id).inserted }
         days = Dictionary(grouping: self.entries) { calendar.startOfDay(for: $0.at) }
             .map { Day(start: $0.key, entries: $0.value) }
             .sorted { $0.start > $1.start }

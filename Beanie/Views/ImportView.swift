@@ -9,6 +9,7 @@ struct ImportView: View {
     @State private var picked: Set<UUID> = []
     /// What a plain "hand fed" in the note was. Stays "hand fed" until someone says.
     @State private var milk = Kind.handFed
+    @State private var problem: String?
 
     var body: some View {
         Group {
@@ -33,7 +34,7 @@ struct ImportView: View {
                 let text = strings.joined(separator: "\n")
                 Task { @MainActor in
                     note = text
-                    read()
+                    if !text.trimmed.isEmpty { read() }
                 }
             }
             .buttonBorderShape(.capsule)
@@ -79,8 +80,14 @@ struct ImportView: View {
         .listRowBackground(Color.card)
         .scrollContentBackground(.hidden)
         .safeAreaInset(edge: .bottom) {
+            if let problem { Text(problem).font(.callout.bold()).foregroundStyle(.red).padding(.horizontal, 16) }
+        }
+        .safeAreaInset(edge: .bottom) {
             Button(picked.count == 1 ? "Import 1 entry" : "Import \(picked.count) entries") {
-                if store.add(imported: reading.found.filter { picked.contains($0.id) }.map { named($0.entry) }) { onDone() }
+                if store.add(imported: reading.found.filter { picked.contains($0.id) }.map { named($0.entry) }) { return onDone() }
+                // An alert couldn't appear over this sheet.
+                problem = store.problem
+                store.problem = nil
             }
             .buttonStyle(BigButton())
             .disabled(picked.isEmpty)

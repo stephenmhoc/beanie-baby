@@ -67,12 +67,10 @@ struct TodayView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         }
         .sheet(item: $draft) { EntrySheet(draft: $0) }
-        .sheet(isPresented: $showsSettings) { SettingsView() }
+        // Two sheets can't change places at once: a feed asked for meanwhile waits until Settings has gone.
+        .sheet(isPresented: $showsSettings, onDismiss: openWantedFeed) { SettingsView() }
         .onChange(of: store.wantsFeed, initial: true) {
-            guard store.wantsFeed else { return }
-            store.wantsFeed = false
-            showsSettings = false
-            open(.newFeed(after: store.log, unit: store.unit))
+            if showsSettings, store.wantsFeed { showsSettings = false } else { openWantedFeed() }
         }
         .sensoryFeedback(.success, trigger: store.toast) { $1 != nil }
         .onChange(of: scenePhase) { if scenePhase == .active { store.refreshToday() } }
@@ -189,6 +187,12 @@ struct TodayView: View {
     }
 
     private func edit(_ entry: LogEntry) { open(Draft(editing: entry, unit: store.unit)) }
+
+    private func openWantedFeed() {
+        guard store.wantsFeed else { return }
+        store.wantsFeed = false
+        open(.newFeed(after: store.log, unit: store.unit))
+    }
 
     private func open(_ new: Draft) {
         store.dismissToast()

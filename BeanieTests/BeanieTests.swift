@@ -47,6 +47,14 @@ struct LogTests {
         #expect(date(26, 3, 5).ago(from: date(26, 3)) == "just now")
     }
 
+    @Test func everyPhonePicksTheSameCopy() {
+        let unsure = LogEntry(kind: .handFed, amount: 2, at: date(26, 1), by: "Dad")
+        var sure = unsure
+        sure.kind = .formula
+        #expect(Log([unsure, sure]).entries == [sure])
+        #expect(Log([sure, unsure]).entries == [sure])
+    }
+
     @Test func countsACopiedEntryOnce() {
         let entry = LogEntry(kind: .pee, at: date(26, 1), by: "Mom")
         #expect(Log([entry, entry], calendar: calendar).day(date(26, 1), calendar: calendar).diapers == 1)
@@ -145,6 +153,18 @@ struct NoteTests {
         expect("3pm: 20 min left then 10 on the other", .bothSides, 40, date(24, 15))
         expect("3pm: nursed 1.5 hours", .bothSides, 90, date(24, 15))
         expect("10 min left at 3pm", .left, 10, date(24, 15))
+    }
+
+    @Test func readsShorthand() {
+        expect("3p: L 10 min, R 15 min", .bothSides, 25, date(24, 15))
+        expect("3pm: 1/2 oz formula", .formula, 0.5, date(24, 15))
+        expect("3pm: 1 1/2 oz formula", .formula, 1.5, date(24, 15))
+        expect("15:30: pee", .pee, 0, date(24, 15, 30))
+        expect("00:30: pee", .pee, 0, date(24, 0, 30))
+        expect("2 oz formula at 3:15pm", .formula, 2, date(24, 15, 15))
+        expect("3pm: 10 min left, burped a couple times", .left, 10, date(24, 15))
+        expect("3pm: pee, no poop", .pee, 0, date(24, 15))
+        #expect(read("12/24\n3pm: no pee or poop").isEmpty)
     }
 
     @Test func diapersNextToOtherWords() {
@@ -344,11 +364,16 @@ struct DraftTests {
         #expect(store.log.entries == [dads])
     }
 
-    private func arrive(_ name: String) throws {
+    @Test func twoEmptyLogsNeverBothGiveWay() throws {
+        try arrive("Olive", createdAt: .now + 60)
+        #expect(store.babies.count == 2)
+    }
+
+    private func arrive(_ name: String, createdAt: Date = .now - 86400) throws {
         let baby = Baby(context: store.container.viewContext)
         baby.id = UUID()
         baby.name = name
-        baby.createdAt = .now - 86400
+        baby.createdAt = createdAt
         try store.container.viewContext.save()
         store.refreshToday()
     }
