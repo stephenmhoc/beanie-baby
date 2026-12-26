@@ -73,6 +73,28 @@ final class BeanieUITests: XCTestCase {
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hand fed, 2 oz'")).firstMatch.isHittable)
     }
 
+    func testImportsANote() {
+        let app = launch("-empty")
+        XCTAssert(app.buttons["Dad"].waitForExistence(timeout: 10))
+        app.buttons["Dad"].tap()
+        app.buttons["Start logging"].tap()
+        app.buttons["Settings"].tap()
+        app.buttons["Import from Notes"].tap()
+        let note = app.textViews["Note"]
+        XCTAssert(note.waitForExistence(timeout: 5))
+        note.tap()
+        note.typeText("12/24\n5am: tried left\n12/25\n1:05am - 20 min on each side and 2ml hand feed\n3:40pm: pee\n5:00pm: home")
+        capture("13 note")
+        app.buttons["Read it"].tap()
+        // The attempt is there, but not picked.
+        XCTAssert(app.buttons["Import 3 entries"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts["5:00pm: home"].exists)
+        capture("14 check")
+        app.buttons["Import 3 entries"].tap()
+        XCTAssert(app.staticTexts["Imported 3 entries"].waitForExistence(timeout: 5))
+        capture("15 imported")
+    }
+
     func testFirstLaunch() {
         let app = launch("-empty")
         XCTAssert(app.buttons["Dad"].waitForExistence(timeout: 10))

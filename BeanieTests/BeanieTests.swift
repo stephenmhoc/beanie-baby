@@ -73,6 +73,73 @@ struct LogTests {
     }
 }
 
+/// The shapes are from a real note; the days and amounts are made up.
+struct NoteTests {
+    private let now = date(26, 4)
+
+    private func read(_ note: String) -> [NoteReader.Found] { NoteReader(note, now: now, calendar: calendar).found }
+
+    private func expect(_ line: String, _ kind: Kind, _ amount: Double, _ at: Date, sourceLocation: SourceLocation = #_sourceLocation) {
+        let entries = read("12/24\n" + line).map(\.entry)
+        #expect(entries.count == 1 && entries[0].kind == kind && abs(entries[0].amount - amount) < 0.001 && entries[0].at == at, "\(entries)", sourceLocation: sourceLocation)
+    }
+
+    @Test func readsFeeds() {
+        expect("10:40 pm - right side for 12 minutes", .right, 12, date(24, 22, 40))
+        expect("4-4:20 am - tried both, held right", .right, 20, date(24, 4))
+        expect("4:10 am - 4:35 - brief latch on left, better latch on right", .bothSides, 25, date(24, 4, 10))
+        expect("1:45am - 20 min one side and then the other", .bothSides, 40, date(24, 1, 45))
+        expect("8:05am - 8:50: 10 minutes each side x 2.", .bothSides, 40, date(24, 8, 5))
+        expect("9:10-9:40am: right side only.", .right, 30, date(24, 9, 10))
+        expect("11:40-12:25pm: breast feed", .bothSides, 45, date(24, 11, 40))
+        expect("8:25pm: breast, both sides. Burped after.", .bothSides, 0, date(24, 20, 25))
+        expect("5:00pm: 3ml hand fed", .handFed, 0.1, date(24, 17))
+        expect("6pm bottle 2 oz", .handFed, 2, date(24, 18))
+    }
+
+    @Test func splitsNursingFromTheSyringeButCountsOneFeed() {
+        let found = read("12/24\n1:05am - 20 min on each side and 2.5ml hand feed").map(\.entry)
+        #expect(found.map(\.kind) == [.bothSides, .handFed])
+        #expect(found[0].amount == 40)
+        #expect(found[1].amountText(in: .ml) == "2.5 ml")
+        #expect(Log(found, calendar: calendar).days.first?.feeds == 1)
+    }
+
+    @Test func splitsTwoTimesOnOneLine() {
+        let found = read("12/24\nAttempted at 3am - wouldn’t latch either side   3:36 am - 3:57 - left")
+        #expect(found.map(\.isAttempt) == [true, false])
+        #expect(found.map(\.entry.at) == [date(24, 3), date(24, 3, 36)])
+    }
+
+    @Test func theNightStaysUnderTheDateItStarted() {
+        let found = read("12/25\n7:50pm: pee\n8:35: poop\n12:24 pm: left 5 min\n1:40am: 4ml hand fed")
+        #expect(found.map(\.entry.at) == [date(25, 19, 50), date(25, 20, 35), date(26, 0, 24), date(26, 1, 40)])
+        #expect(found.map { $0.doubt != nil } == [false, true, true, false])
+    }
+
+    @Test func readsDiapers() {
+        #expect(read("12/24\nNo times kept: 2 pees and 3 poops throughout day").map(\.entry.kind) == [.pee, .pee, .poop, .poop, .poop])
+        expect("4:50pm: big poop, black tar", .poop, 0, date(24, 16, 50))
+        expect("2:45pm: pee and poop", .both, 0, date(24, 14, 45))
+    }
+
+    @Test func leavesOutWhatIsNotAnEntry() {
+        let reader = NoteReader("Name\n12/24\n10:00: delivery!\n5:00pm: home for the first time", now: now, calendar: calendar)
+        #expect(reader.found.isEmpty)
+        #expect(reader.leftOut == ["Name", "10:00: delivery!", "5:00pm: home for the first time"])
+    }
+
+    @Test func datesAreInThePast() {
+        #expect(read("12/27\n9am: pee").map(\.entry.at) == [calendar.date(byAdding: .year, value: -1, to: date(27, 9))!])
+    }
+
+    @Test func readingAgainGivesTheSameEntries() {
+        let note = "12/24\n9am: pee\n9am: 2 pees"
+        #expect(read(note) == read(note))
+        #expect(Set(read(note).map(\.id)).count == 3)
+    }
+}
+
 struct DraftTests {
     @Test func stepsToRoundAmounts() {
         // 50 ml, logged on a phone that uses millilitres.
@@ -210,6 +277,27 @@ struct DraftTests {
         try arrive("Olive")
         #expect(store.babies.count == 1)
         #expect(store.babyName == "Olive")
+    }
+
+    @Test func importsOnceAndUndoesTogether() {
+        let own = LogEntry(kind: .pee, at: .now, by: "Mom")
+        store.add(own)
+        let entries = [LogEntry(kind: .left, amount: 10, at: .now - 7200, by: ""), LogEntry(kind: .poop, at: .now - 3600, by: "")]
+        store.add(imported: entries)
+        #expect(store.toast?.message == "Imported 2 entries")
+        #expect(store.log.entries.count == 3)
+        store.add(imported: entries)
+        #expect(store.log.entries.count == 3)
+        store.undo()
+        #expect(store.log.entries.count == 3)
+        #expect(store.log.hasLike(LogEntry(kind: .right, at: .now - 7300, by: "")))
+        #expect(!store.log.hasLike(LogEntry(kind: .pee, at: .now - 7200, by: "")))
+    }
+
+    @Test func undoesAnImport() {
+        store.add(imported: [LogEntry(kind: .left, amount: 10, at: .now, by: ""), LogEntry(kind: .poop, at: .now, by: "")])
+        store.undo()
+        #expect(store.log.entries.isEmpty)
     }
 
     @Test func logsFromAWidget() async throws {

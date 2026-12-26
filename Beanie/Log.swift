@@ -2,18 +2,19 @@ import Foundation
 
 /// What was logged. Raw values are stored and synced: never rename them.
 enum Kind: String, CaseIterable, Codable, Sendable {
-    case left, right, handFed, pee, poop, both
+    case left, right, bothSides, handFed, pee, poop, both
 
-    static let feeds: [Kind] = [.left, .right, .handFed]
+    static let feeds: [Kind] = [.left, .right, .bothSides, .handFed]
     static let diapers: [Kind] = [.pee, .poop, .both]
 
     var isFeed: Bool { Kind.feeds.contains(self) }
-    var isNursing: Bool { self == .left || self == .right }
+    var isNursing: Bool { self == .left || self == .right || self == .bothSides }
 
     var name: String {
         switch self {
         case .left: "Left"
         case .right: "Right"
+        case .bothSides: "Both sides"
         case .handFed: "Hand fed"
         case .pee: "Pee"
         case .poop: "Poop"
@@ -30,7 +31,7 @@ enum Kind: String, CaseIterable, Codable, Sendable {
     func quickAmounts(_ unit: VolumeUnit) -> [Double] { self == .handFed ? unit.quickAmounts : [5, 10, 15, 20, 30] }
 
     func shown(_ stored: Double, in unit: VolumeUnit) -> Double {
-        self == .handFed && unit == .ml ? (stored * VolumeUnit.mlPerOunce).rounded() : stored
+        self == .handFed && unit == .ml ? (stored * VolumeUnit.mlPerOunce * 10).rounded() / 10 : stored
     }
 
     func stored(_ shown: Double, in unit: VolumeUnit) -> Double {
@@ -92,8 +93,9 @@ struct Day: Identifiable, Equatable, Sendable {
     let entries: [LogEntry]
 
     var id: Date { start }
-    var feeds: Int { entries.count { $0.kind.isFeed } }
-    var diapers: Int { entries.count - feeds }
+    /// Nursing and a syringe at the very same time are one feed.
+    var feeds: Int { Set(entries.filter(\.kind.isFeed).map(\.at)).count }
+    var diapers: Int { entries.count { !$0.kind.isFeed } }
     /// The order it happened in, for reading down the screen.
     var oldestFirst: [LogEntry] { entries.reversed() }
 
@@ -133,18 +135,26 @@ struct Log: Equatable, Sendable {
         return Day(start: start, entries: entries.filter { $0.at >= start })
     }
 
+    /// Whether this was probably logged already, here or by an earlier import.
+    func hasLike(_ entry: LogEntry) -> Bool {
+        entries.contains {
+            $0.id == entry.id || (($0.kind == entry.kind || $0.kind.isNursing && entry.kind.isNursing) && abs($0.at.timeIntervalSince(entry.at)) < 10 * 60)
+        }
+    }
+
     var lastFeed: LogEntry? { entries.first { $0.kind.isFeed } }
     var lastDiaper: LogEntry? { entries.first { !$0.kind.isFeed } }
 
     /// The side to offer next: the other one from last time.
     var nextSide: Kind { entries.first { $0.kind.isNursing }?.kind == .left ? .right : .left }
 
-    /// What to offer for a new feed: another bottle after a bottle, or the other side.
-    var nextFeed: Kind { lastFeed?.kind == .handFed ? .handFed : nextSide }
+    /// What to offer for a new feed: another bottle after a bottle, both sides after both, or the other side.
+    var nextFeed: Kind { lastFeed.flatMap { [.handFed, .bothSides].contains($0.kind) ? $0.kind : nil } ?? nextSide }
 
-    /// The amount to offer: the same as last time. Both sides share one duration.
+    /// The amount to offer: the same as last time. Left and right share one duration.
     func lastAmount(_ kind: Kind, unit: VolumeUnit = .oz) -> Double {
-        let last = entries.first { kind.isNursing ? $0.kind.isNursing : $0.kind == kind }
+        let sides: [Kind] = [.left, .right]
+        let last = entries.first { sides.contains(kind) ? sides.contains($0.kind) : $0.kind == kind }
         return last.flatMap { $0.amount > 0 ? $0.amount : nil } ?? kind.usualAmount(unit)
     }
 }

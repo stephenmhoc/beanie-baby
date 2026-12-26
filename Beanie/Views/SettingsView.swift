@@ -50,6 +50,12 @@ struct SettingsView: View {
                 .font(.body.bold())
                 .fontDesign(.rounded)
                 .listRowBackground(Color.card)
+                Section {
+                    NavigationLink("Import from Notes") { ImportView { dismiss() } }
+                        .font(.body.bold())
+                        .fontDesign(.rounded)
+                }
+                .listRowBackground(Color.card)
                 // Only for a stray second log. The one log people rely on has no such button.
                 if store.babies.count > 1 {
                     Button("Remove \(store.logTitle)", role: .destructive) { asksToRemove = true }

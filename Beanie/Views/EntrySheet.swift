@@ -139,7 +139,7 @@ struct EntrySheet: View {
                 Button { draft.pick(kind, log: store.log) } label: {
                     VStack(spacing: 4) {
                         KindIcon(kind: kind, size: 30)
-                        Text(kind.name).font(.body.weight(.heavy))
+                        Text(kind == .bothSides ? "Both" : kind.name).font(.body.weight(.heavy))
                     }
                 }
                 .buttonStyle(Chip(isOn: isOn, onFill: draft.isFeed ? .feed : .diaper, onInk: draft.isFeed ? .white : .onDiaper, height: height, radius: 24))

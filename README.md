@@ -6,6 +6,7 @@ iCloud already on each phone.
 - `Beanie/Log.swift`: what an entry is, and counting them by day
 - `Beanie/Store.swift`: Core Data synced by `NSPersistentCloudKitContainer`. The log lives in the private iCloud database
   of whoever started it, and in the shared one of everyone they invite. SwiftData can't share between people.
+- `Beanie/NoteReader.swift`: reads a log kept by hand in Apple Notes, for Settings → Import from Notes
 - `Beanie/Views/`: the screens
 - `BeanieWidgets/`: the widget and controls. Their buttons run in the app (`Beanie/Quick.swift`), which alone touches the
   log and leaves the latest entries in the app group for them to show.

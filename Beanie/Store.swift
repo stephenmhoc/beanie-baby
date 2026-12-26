@@ -272,6 +272,18 @@ final class Store {
         return true
     }
 
+    /// All of them or none, with one undo.
+    @discardableResult func add(imported entries: [LogEntry]) -> Bool {
+        let new = entries.filter { rows($0.id).isEmpty }
+        guard new.allSatisfy(place), save() else { return false }
+        show(new.count == 1 ? "Imported 1 entry" : "Imported \(new.count) entries") { [weak self] in
+            guard let self else { return }
+            new.flatMap { self.rows($0.id) }.forEach(self.context.delete)
+            self.save()
+        }
+        return true
+    }
+
     /// Logs from a widget, a control or Siri. No kind means the likely next feed. Nil when it couldn't.
     func quickLog(_ kind: Kind?) -> String? {
         guard baby != nil else { return nil }
@@ -334,7 +346,9 @@ final class Store {
         [entry.kind.name, entry.amountText(in: unit)].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
-    @discardableResult private func insert(_ entry: LogEntry) -> Bool {
+    @discardableResult private func insert(_ entry: LogEntry) -> Bool { place(entry) && save() }
+
+    private func place(_ entry: LogEntry) -> Bool {
         guard let baby else {
             problem = "That didn’t save, because this log is no longer shared with you."
             return false
@@ -345,7 +359,7 @@ final class Store {
         row.id = entry.id
         row.baby = baby
         write(entry, to: row)
-        return save()
+        return true
     }
 
     /// Leaves alone what hasn't changed, so it can't overwrite what someone else changed meanwhile.
