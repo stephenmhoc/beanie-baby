@@ -1,0 +1,42 @@
+# Beanie Baby
+
+A shared log of a newborn's feeds and diapers, for iPhone. Two taps per entry, no timers and no account: it uses the
+iCloud already on each phone.
+
+- `Beanie/Log.swift`: what an entry is, and counting them by day
+- `Beanie/Store.swift`: Core Data synced by `NSPersistentCloudKitContainer`. The log lives in the private iCloud database
+  of whoever started it, and in the shared one of everyone they invite. SwiftData can't share between people.
+- `Beanie/Views/`: the screens
+
+`project.yml` generates the Xcode project: run `xcodegen generate` after changing it. The target is called `Beanie`.
+Launch with `-sample` for a week of made-up entries, or `-sample -empty` for a first launch; neither touches iCloud.
+
+## Invites
+
+Each invite is a one-time link: the first person to open it joins, and nobody else can use it. The app has to be installed
+first. Sharing needs two iPhones with different Apple Accounts; the simulator can't show it. Both must run the same kind of
+build, because Xcode builds use iCloud's Development environment and TestFlight builds use Production.
+
+## Releasing
+
+To TestFlight, as Bureau does:
+
+```sh
+scripts/release-ios.sh check     # is the API key there, and does Apple accept it
+scripts/release-ios.sh upload    # sign, archive, check and upload the commit checked out
+```
+
+The build number is the commit count, so each upload needs a new commit. TestFlight builds stop opening after 90 days.
+
+One-time setup, in order:
+
+1. **The key.** Put `ASC_KEY_ID` and `ASC_ISSUER_ID` in `.dev/appstore.env`. Bureau's key and file will do.
+2. **The IDs.** `scripts/release-ios.sh build` registers the App ID and its iCloud container.
+3. **The iCloud schema.** Run a Debug build on a signed-in iPhone with `-initCloudSchema`, which prints `SCHEMA PASS`, then
+   send one invite from it so the share's own record type exists too. In the
+   [CloudKit Console](https://icloud.developer.apple.com), choose the container, then Deploy Schema Changes. **Do this again
+   after any change to the data model, before releasing**: Production makes nothing by itself, and syncing would fail.
+4. **The app's record.** App Store Connect → Apps → + → New App, bundle ID `com.merimerimeri.BeanieBaby`. The name has to be
+   unique in the App Store. Apple's API can't do this step.
+5. **Testers.** An external TestFlight group with a public link lets family install without being added to the team. Its
+   first build waits for Apple's beta review.

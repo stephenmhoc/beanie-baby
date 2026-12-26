@@ -1,0 +1,8 @@
+.DS_Store
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+# The App Store Connect key's IDs. Never commit keys.
+.dev/
+*.p8
