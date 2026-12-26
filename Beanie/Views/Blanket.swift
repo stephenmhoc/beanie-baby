@@ -153,9 +153,9 @@ struct Blanket<Header: View, Content: View>: View {
 
 /// A soft button that gives when it's pressed.
 struct Pillow: ButtonStyle {
-    let fill: Color
-    let lip: Color
-    let ink: Color
+    let isFeed: Bool
+    /// Filled with the full colour. Otherwise it only is for as long as it's held down.
+    var isOn = false
     var height: CGFloat = 92
     var radius: CGFloat = 26
     var depth: CGFloat = 5
@@ -163,7 +163,12 @@ struct Pillow: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let isDown = configuration.isPressed
-        configuration.label
+        let isFilled = isOn || isDown
+        let fill: Color = isFeed ? isFilled ? .feed : .pillow : isFilled ? .diaper : .pillowDiaper
+        let lip: Color = isFeed ? isFilled ? .feedLip : .pillowLip : isFilled ? .diaperLip : .pillowDiaperLip
+        let ink: Color = isFeed ? isFilled ? .white : .feedText : isFilled ? .onDiaper : .diaperText
+        return configuration.label
+            .environment(\.isOnFill, isFilled)
             .lineLimit(1)
             .minimumScaleFactor(0.6)
             .padding(.horizontal, 4)
@@ -180,7 +185,8 @@ struct Pillow: ButtonStyle {
             .background { RoundedRectangle(cornerRadius: radius, style: .continuous).fill(lip).padding(.top, isDown ? depth * 0.8 : 0) }
             .opacity(isEnabled ? 1 : 0.4)
             .scaleEffect(x: isDown ? 1.02 : 1, y: isDown ? 0.97 : 1, anchor: .bottom)
-            .animation(.spring(duration: 0.22, bounce: 0.4), value: isDown)
+            // Down at once, so that a quick tap shows too.
+            .animation(isDown ? .easeOut(duration: 0.06) : .spring(duration: 0.3, bounce: 0.4), value: isDown)
             .contentShape(.rect)
     }
 }

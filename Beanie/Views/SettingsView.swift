@@ -202,7 +202,7 @@ struct SettingsView: View {
     private var footnote: String {
         store.isGuest
             ? "Only the person who started this log can invite others."
-            : "They tap your link and they’re in. It works with the Apple Account already on their iPhone. Each link is for one person."
+            : "They tap your link and they’re in. Each link is for one person."
     }
 
     private func send() {

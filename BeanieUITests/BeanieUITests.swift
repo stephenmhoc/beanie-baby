@@ -67,6 +67,7 @@ final class BeanieUITests: XCTestCase {
         sleep(1)
         capture("5 both")
         app.buttons["Formula"].tap()
+        XCTAssert(app.buttons["Formula"].isSelected)
         app.buttons["Hand fed"].tap()
         XCTAssert(app.buttons["3 oz"].waitForExistence(timeout: 5))
         capture("5 amounts")
@@ -107,7 +108,8 @@ final class BeanieUITests: XCTestCase {
         XCTAssert(app.buttons["Runny"].waitForExistence(timeout: 5))
         app.buttons["Runny"].tap()
         capture("20 diaper note")
-        app.buttons["Poop"].tap()
+        // Held for a moment, it takes the full colour until it is let go, and then saves.
+        app.buttons["Poop"].press(forDuration: 1.5)
         XCTAssert(app.staticTexts["Saved Poop"].waitForExistence(timeout: 5))
         // Not on the home screen.
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Runny'")).firstMatch.exists)
@@ -130,7 +132,7 @@ final class BeanieUITests: XCTestCase {
 
         app.buttons["Days"].tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Today'")).firstMatch.tap()
-        XCTAssert(app.staticTexts["For the pediatrician"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'old'")).firstMatch.waitForExistence(timeout: 5))
         let saved = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Bad latch, better after a break'")).firstMatch
         XCTAssert(saved.waitForExistence(timeout: 5))
         capture("23 today page")
@@ -141,7 +143,7 @@ final class BeanieUITests: XCTestCase {
         app.buttons["Close"].tap()
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Yesterday'")).firstMatch.tap()
-        XCTAssert(app.staticTexts["For the pediatrician"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'old'")).firstMatch.waitForExistence(timeout: 5))
         capture("25 yesterday")
         app.swipeUp()
         capture("25 yesterday more")

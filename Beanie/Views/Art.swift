@@ -1,11 +1,15 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var isOnFill = false
+}
+
 /// What an entry was, as a small filled picture. The home screen and widgets have the plainer `KindIcon`.
 struct KindArt: View {
     let kind: Kind
     var size: CGFloat = 46
     /// On a button that's filled with its own colour.
-    var isOnFill = false
+    @Environment(\.isOnFill) private var isOnFill
 
     var body: some View {
         Group {

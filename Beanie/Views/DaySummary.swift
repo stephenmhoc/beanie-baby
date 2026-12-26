@@ -12,12 +12,10 @@ struct DaySummary: View {
         let slots = max(8, day.feeds, day.diapers)
         let columns = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14)) : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text("For the pediatrician").font(.headline.weight(.heavy)).accessibilityAddTraits(.isHeader)
-                Spacer()
-                if let age = Self.age(born: store.born, on: day.start) {
-                    Text(age).font(.subheadline.weight(.bold)).foregroundStyle(.quiet)
-                    Image(.mascot).resizable().frame(width: 27, height: 28).accessibilityHidden(true)
+            if let age = Self.age(born: store.born, on: day.start) {
+                HStack(spacing: 8) {
+                    Image(.mascot).resizable().frame(width: 34, height: 36).accessibilityHidden(true)
+                    Text(age).font(.headline.weight(.heavy))
                 }
             }
             columns {

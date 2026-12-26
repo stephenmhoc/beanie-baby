@@ -155,7 +155,7 @@ struct EntrySheet: View {
                         .glassEffect(.regular.interactive(), in: .circle)
                     Button("Save") { save() }
                         .font(.title2.weight(.heavy))
-                        .buttonStyle(draft.isFeed ? Pillow(fill: .feed, lip: .feedLip, ink: .white, height: 68) : Pillow(fill: .diaper, lip: .diaperLip, ink: .onDiaper, height: 68))
+                        .buttonStyle(Pillow(isFeed: draft.isFeed, isOn: true, height: 68))
                 }
             }
             if let problem { Text(problem).font(.callout.bold()).foregroundStyle(.red) }
@@ -259,24 +259,30 @@ struct EntrySheet: View {
         VStack(spacing: 8) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 0) {
-                    title(name)
+                    title(name).opacity(strength(group))
                     Spacer(minLength: 8)
                     stepper(name, group)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    title(name)
+                    title(name).opacity(strength(group))
                     stepper(name, group)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.leading, 10)
-            HStack(spacing: 8) { buttons() }
+            HStack(spacing: 8) { buttons() }.opacity(strength(group))
         }
         .padding(.horizontal, 10)
         .padding(.top, 10)
         .padding(.bottom, 12)
-        .background(.blockFeed, in: .rect(cornerRadius: 30, style: .continuous))
+        .background(isOther(group) ? .blockOther : .blockFeed, in: .rect(cornerRadius: 30, style: .continuous))
     }
+
+    /// The amount it offers isn't this feed's. It's only there in case it was logged as the wrong kind.
+    private func isOther(_ group: Draft.Group) -> Bool { isEditing && (draft.kind?.isHandFed == true) != (group == .handFed) }
+
+    /// For each part by itself: fading a whole block with glass in it leaves nothing there that can be tapped.
+    private func strength(_ group: Draft.Group) -> Double { isOther(group) ? 0.4 : 1 }
 
     private func title(_ name: String) -> some View { Text(name).font(.title3.weight(.heavy)).fixedSize().accessibilityAddTraits(.isHeader) }
 
@@ -285,7 +291,7 @@ struct EntrySheet: View {
         let text = shown > 0 ? group.kind.text(shown, in: draft.unit) : "–"
         let parts = text.split(separator: " ")
         return HStack(spacing: 0) {
-            round("minus", "Less, \(name.lowercased())") { draft.step(group, up: false) }
+            round("minus", "Less, \(name.lowercased())", group) { draft.step(group, up: false) }
                 .disabled(!draft.canGoDown(group))
             // Farther than a few taps: the amounts that suit the baby's age.
             Menu {
@@ -298,6 +304,7 @@ struct EntrySheet: View {
                     if parts.count > 1 { Text(parts[1]).font(.body.weight(.bold)).foregroundStyle(.quiet) }
                 }
                 .foregroundStyle(.ink)
+                .opacity(strength(group))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(width: typeSize > .xxLarge ? 130 : 96)
@@ -306,14 +313,14 @@ struct EntrySheet: View {
             }
             .accessibilityLabel(name)
             .accessibilityValue(shown > 0 ? text : "No amount")
-            round("plus", "More, \(name.lowercased())") { draft.step(group, up: true) }
+            round("plus", "More, \(name.lowercased())", group) { draft.step(group, up: true) }
         }
         .animation(.snappy(duration: 0.2), value: shown)
     }
 
-    private func round(_ image: String, _ label: String, action: @escaping () -> Void) -> some View {
+    private func round(_ image: String, _ label: String, _ group: Draft.Group, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: image).font(.title3.weight(.heavy)).foregroundStyle(.feedText).frame(width: 48, height: 48).contentShape(.circle)
+            Image(systemName: image).font(.title3.weight(.heavy)).foregroundStyle(isOther(group) ? .quiet : .feedText).opacity(strength(group)).frame(width: 48, height: 48).contentShape(.circle)
         }
         .buttonStyle(.plain)
         .buttonRepeatBehavior(.enabled)
@@ -322,22 +329,20 @@ struct EntrySheet: View {
     }
 
     private func button(_ kind: Kind, art: CGFloat, spacing: CGFloat, height: CGFloat) -> some View {
-        // Filled: what it is, what's likely next, or for a new diaper the most common.
-        let isOn = kind == (draft.kind ?? .pee)
+        // A new entry isn't anything yet, so none of them looks chosen until it's touched.
+        let isOn = isEditing && kind == draft.kind
         return Button {
             draft.kind = kind
             if !isEditing { save() }
         } label: {
             VStack(spacing: spacing) {
-                KindArt(kind: kind, size: art, isOnFill: isOn)
+                KindArt(kind: kind, size: art)
                 Text(kind == .bothSides ? "Both" : kind.name).font(.title3.weight(.heavy))
             }
         }
-        .buttonStyle(kind.isFeed
-            ? Pillow(fill: isOn ? .feed : .pillow, lip: isOn ? .feedLip : .pillowLip, ink: isOn ? .white : .feedText, height: height)
-            : Pillow(fill: isOn ? .diaper : .pillowDiaper, lip: isOn ? .diaperLip : .pillowDiaperLip, ink: isOn ? .onDiaper : .diaperText, height: height))
-        .accessibilityAddTraits(isEditing && isOn ? .isSelected : [])
-        .accessibilityHint(isEditing ? "" : isOn && kind.isFeed ? "Likely next. Saves" : "Saves")
+        .buttonStyle(Pillow(isFeed: kind.isFeed, isOn: isOn, height: height))
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityHint(isEditing ? "" : "Saves")
     }
 
     private func delete() {
