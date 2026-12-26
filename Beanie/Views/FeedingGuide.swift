@@ -56,7 +56,7 @@ struct FeedingGuide: View {
     var body: some View {
         let stage = store.log.stage()
         List {
-            section("Pumped breast milk, each feed", footer: "The source has no chart for formula. Ask your pediatrician how much.") {
+            section("How much, each feed") {
                 ForEach(Array(Self.ages.enumerated()), id: \.offset) { index, age in
                     let isNow = index == stage?.rawValue
                     HStack {
@@ -103,7 +103,7 @@ struct FeedingGuide: View {
                     }
                 }
             } footer: {
-                Text("Summarized from this page, last updated in September 2023. Every baby is different, and this isn’t medical advice.")
+                Text("Summarized from this page, last updated in September 2023. It measured the amounts with breast milk. Every baby is different, and this isn’t medical advice.")
             }
             .listRowBackground(Color.card)
         }
@@ -115,13 +115,11 @@ struct FeedingGuide: View {
         .foregroundStyle(.ink)
     }
 
-    private func section(_ title: String, footer: String? = nil, @ViewBuilder content: () -> some View) -> some View {
+    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
         Section {
             content().fontDesign(.rounded)
         } header: {
             Text(title).font(.title3.weight(.heavy)).fontDesign(.rounded).foregroundStyle(.ink).textCase(nil)
-        } footer: {
-            if let footer { Text(footer) }
         }
         .listRowBackground(Color.card)
     }

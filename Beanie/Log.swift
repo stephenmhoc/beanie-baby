@@ -74,20 +74,20 @@ enum VolumeUnit: String, CaseIterable, Sendable {
 
 /// How old the baby is, as far as feeding goes. The same seven ages as the feeding guide.
 enum Stage: Int, CaseIterable, Sendable {
-    case firstDay, secondDay, firstWeek, secondWeek, firstMonth, firstHalfYear, older
+    case firstDay, secondDay, thirdDay, seventhDay, firstMonth, firstHalfYear, older
 
-    /// Nil before the baby is born.
+    /// Nil before the baby is born. The guide gives ages, not ranges: between two of its rows it's the nearer one, and "Weeks 2 and 3" starts at 8 days old.
     init?(born: Date, now: Date, calendar: Calendar = .current) {
-        let (birth, today) = (calendar.startOfDay(for: born), calendar.startOfDay(for: now))
-        let age = calendar.dateComponents([.month, .day], from: birth, to: today)
-        guard birth <= today, let months = age.month, let days = calendar.dateComponents([.day], from: birth, to: today).day else { return nil }
-        self = switch (months, days) {
+        // Later the same day is a clock in another time zone, or no time filled in.
+        guard born <= now || calendar.isDate(born, inSameDayAs: now) else { return nil }
+        let months = calendar.dateComponents([.month], from: born, to: now).month ?? 0
+        self = switch (months, now.timeIntervalSince(born) / 3600) {
         case (6..., _): .older
         case (1..., _): .firstHalfYear
-        case (_, 14...): .firstMonth
-        case (_, 7...): .secondWeek
-        case (_, 2...): .firstWeek
-        case (_, 1): .secondDay
+        case (_, (8 * 24)...): .firstMonth
+        case (_, (5 * 24)...): .seventhDay
+        case (_, 48...): .thirdDay
+        case (_, 24...): .secondDay
         default: .firstDay
         }
     }
@@ -99,10 +99,10 @@ enum Stage: Int, CaseIterable, Sendable {
         case (.firstDay, .oz): [0.1, 0.25, 0.5, 1]
         case (.secondDay, .ml): [5, 10, 15, 20, 30]
         case (.secondDay, .oz): [0.25, 0.5, 0.75, 1, 1.5]
-        case (.firstWeek, .ml): [10, 20, 30, 45, 60]
-        case (.firstWeek, .oz): [0.5, 1, 1.5, 2, 2.5]
-        case (.secondWeek, .ml): [30, 45, 60, 75, 90]
-        case (.secondWeek, .oz): [1, 1.5, 2, 2.5, 3]
+        case (.thirdDay, .ml): [10, 20, 30, 45, 60]
+        case (.thirdDay, .oz): [0.5, 1, 1.5, 2, 2.5]
+        case (.seventhDay, .ml): [30, 45, 60, 75, 90]
+        case (.seventhDay, .oz): [1, 1.5, 2, 2.5, 3]
         case (.firstMonth, .ml): [45, 60, 75, 90, 120]
         case (.firstMonth, .oz): [1.5, 2, 2.5, 3, 4]
         case (.firstHalfYear, .ml): [60, 90, 120, 150, 180]
@@ -156,15 +156,15 @@ struct LogEntry: Identifiable, Equatable, Codable, Sendable {
 }
 
 extension Date {
-    /// A birthday is a date, not a moment. It's kept as noon in Greenwich and read back as that same date wherever this phone is.
-    var asBirthday: Date { Self.noon(of: self, from: .current, to: .gmt) }
-    var fromBirthday: Date { Self.noon(of: self, from: .gmt, to: .current) }
+    /// When a baby was born is what the clock on the wall said. It's kept as if that was in Greenwich, and read back as
+    /// that same date and time wherever this phone is. Before there was a time to fill in, it was noon.
+    var asBirthday: Date { Self.clock(of: self, from: .current, to: .gmt) }
+    var fromBirthday: Date { Self.clock(of: self, from: .gmt, to: .current) }
 
-    static func noon(of date: Date, from: TimeZone, to: TimeZone) -> Date {
+    static func clock(of date: Date, from: TimeZone, to: TimeZone) -> Date {
         var (reading, writing) = (Calendar(identifier: .gregorian), Calendar(identifier: .gregorian))
         (reading.timeZone, writing.timeZone) = (from, to)
-        let day = reading.dateComponents([.year, .month, .day], from: date)
-        return writing.date(from: DateComponents(year: day.year, month: day.month, day: day.day, hour: 12)) ?? date
+        return writing.date(from: reading.dateComponents([.year, .month, .day, .hour, .minute], from: date)) ?? date
     }
 
     /// "2h 5m ago", so nobody has to work it out at 3 AM.

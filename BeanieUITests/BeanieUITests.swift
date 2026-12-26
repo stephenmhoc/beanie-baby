@@ -81,6 +81,8 @@ final class BeanieUITests: XCTestCase {
         capture("6 days")
         app.navigationBars.buttons.firstMatch.tap()
 
+        // On a narrow iPhone it's folded away.
+        if !app.buttons["Settings"].waitForExistence(timeout: 2) { app.navigationBars.firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.93, dy: 0.5)).tap() }
         app.buttons["Settings"].tap()
         XCTAssert(app.buttons["Send an invite link"].waitForExistence(timeout: 5))
         capture("7 settings")
@@ -93,7 +95,7 @@ final class BeanieUITests: XCTestCase {
         XCTAssert(app.buttons["Sync now, Synced just now"].waitForExistence(timeout: 5))
         app.swipeDown()
         app.buttons["Feeding guide"].tap()
-        XCTAssert(app.staticTexts["Pumped breast milk, each feed"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts["How much, each feed"].waitForExistence(timeout: 5))
         capture("16 guide")
         app.swipeUp(velocity: .fast)
         app.swipeUp(velocity: .fast)
@@ -168,6 +170,9 @@ final class BeanieUITests: XCTestCase {
         XCTAssert(pees.firstMatch.isHittable)
         capture("12 busy")
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Formula'")).firstMatch.isHittable)
+        // Halfway, so there's something under both bars.
+        pees.firstMatch.press(forDuration: 0.05, thenDragTo: app.staticTexts["Beanie today"], withVelocity: .slow, thenHoldForDuration: 0.3)
+        capture("27 scrolled")
     }
 
     func testImportsANote() {

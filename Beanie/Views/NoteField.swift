@@ -19,7 +19,7 @@ struct NoteDraft: Equatable {
             return kind.isHandFed ? byHand : nursing
         }
         if kind == .pee { return pee }
-        let isNew = stage.map { $0.rawValue <= Stage.firstWeek.rawValue } ?? true
+        let isNew = stage.map { $0.rawValue <= Stage.thirdDay.rawValue } ?? true
         if kind == .poop { return isNew ? ["Tar"] + poop : poop + ["Tar"] }
         // Not yet known, or both: what's most worth noting about either.
         return (isNew ? ["Tar"] : []) + ["Runny", "Hard", "Green", "Yellow", "Blowout", "Rash"] + (isNew ? [] : ["Tar"])

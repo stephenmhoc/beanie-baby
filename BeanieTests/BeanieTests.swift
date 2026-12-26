@@ -288,7 +288,7 @@ struct FeedTests {
         #expect(Log(topOff).lastAmount(.breastMilk) == 0.5)
     }
 
-    @Test func aBirthdayIsTheSameDateEverywhere() {
+    @Test func aBirthdayIsTheSameDateAndTimeEverywhere() {
         let zones = ["Pacific/Auckland", "Pacific/Kiritimati", "America/New_York", "Pacific/Pago_Pago", "Asia/Kolkata"].map { TimeZone(identifier: $0)! }
         for from in zones {
             var here = Calendar(identifier: .gregorian)
@@ -298,8 +298,8 @@ struct FeedTests {
                 for to in zones {
                     var there = Calendar(identifier: .gregorian)
                     there.timeZone = to
-                    let read = Date.noon(of: Date.noon(of: picked, from: from, to: .gmt), from: .gmt, to: to)
-                    #expect(there.dateComponents([.month, .day], from: read) == DateComponents(month: 12, day: 17))
+                    let read = Date.clock(of: Date.clock(of: picked, from: from, to: .gmt), from: .gmt, to: to)
+                    #expect(there.dateComponents([.month, .day, .hour], from: read) == DateComponents(month: 12, day: 17, hour: hour))
                 }
             }
         }
@@ -339,7 +339,11 @@ struct FeedTests {
     private func stage(_ day: Int, _ hour: Int = 1) -> Stage? { Stage(born: date(1, 12), now: date(day, hour), calendar: calendar) }
 
     @Test func followsTheGuide() {
-        #expect([1, 2, 3, 7, 8, 14, 15, 31].map { stage($0, 23) } == [.firstDay, .secondDay, .firstWeek, .firstWeek, .secondWeek, .secondWeek, .firstMonth, .firstMonth])
+        // Born at noon on the 1st: by the hour, and weeks 2 and 3 from 8 days old.
+        #expect([(1, 13), (2, 11), (2, 12), (3, 11), (3, 12), (6, 11), (6, 12), (9, 11), (9, 12), (31, 12)].map { stage($0.0, $0.1) }
+            == [.firstDay, .firstDay, .secondDay, .secondDay, .thirdDay, .thirdDay, .seventhDay, .seventhDay, .firstMonth, .firstMonth])
+        // Without a time it's noon, also before noon that day.
+        #expect(stage(1, 8) == .firstDay)
         #expect(Stage(born: date(1, 12), now: date(1, 12) + 31 * 86400, calendar: calendar) == .firstHalfYear)
         #expect(Stage(born: date(1, 12), now: date(1, 12) + 183 * 86400, calendar: calendar) == .older)
         #expect(Stage(born: date(2, 12), now: date(1, 12), calendar: calendar) == nil)
@@ -352,11 +356,11 @@ struct FeedTests {
     }
 
     @Test func offersWhatSuitsTheAgeAndTheBaby() {
-        #expect(Stage.secondWeek.quickAmounts(.oz, near: nil) == [1, 1.5, 2, 2.5, 3])
-        #expect(Stage.secondWeek.quickAmounts(.ml, near: 60) == [30, 45, 60, 75, 90])
+        #expect(Stage.seventhDay.quickAmounts(.oz, near: nil) == [1, 1.5, 2, 2.5, 3])
+        #expect(Stage.seventhDay.quickAmounts(.ml, near: 60) == [30, 45, 60, 75, 90])
         // One who takes less, or more, than most.
-        #expect(Stage.secondWeek.quickAmounts(.ml, near: 15) == [10, 20, 30, 45, 60])
-        #expect(Stage.secondWeek.quickAmounts(.oz, near: 5) == [2, 3, 4, 5, 6])
+        #expect(Stage.seventhDay.quickAmounts(.ml, near: 15) == [10, 20, 30, 45, 60])
+        #expect(Stage.seventhDay.quickAmounts(.oz, near: 5) == [2, 3, 4, 5, 6])
         #expect(Stage.firstDay.quickAmounts(.ml, near: 0.5) == [1, 3, 5, 10])
         #expect(Stage.older.quickAmounts(.oz, near: 12) == [3, 4, 5, 6, 8])
         for stage in Stage.allCases { for unit in VolumeUnit.allCases { #expect(stage.quickAmounts(unit) == stage.quickAmounts(unit).sorted()) } }
@@ -503,17 +507,20 @@ struct DraftTests {
         let log = Log([LogEntry(kind: .left, amount: 12, at: date(26, 1), by: "Mom"), LogEntry(kind: .handFed, amount: 3, at: date(26, 3), by: "Dad")])
         let draft = Draft.newFeed(after: log, unit: .ml)
         // The note or older build that logged it didn't say which milk.
-        #expect(draft.kind == .breastMilk)
-        #expect(draft.amount == 90)
+        #expect(log.nextFeed == .breastMilk)
+        #expect(draft.volume == 90)
     }
 
     @Test func eachWayToFeedKeepsItsOwnAmount() {
         let log = Log([LogEntry(kind: .formula, amount: 2.5, at: date(26, 1), by: "Dad"), LogEntry(kind: .left, amount: 12, at: date(26, 3), by: "Mom")])
         var draft = Draft.newFeed(after: log, unit: .oz)
-        #expect(draft.kind == .right)
+        // Nothing is chosen before it's tapped.
+        #expect(draft.kind == nil && draft.entry(by: "Mom") == nil)
         #expect(draft.minutes == 12 && draft.volume == 2.5)
         draft.step(.nursed, up: true)
         draft.step(.handFed, up: true)
+        #expect(draft.kind == nil)
+        draft.kind = .right
         #expect(draft.entry(by: "Mom")?.amount == 13)
         draft.kind = .formula
         #expect(draft.entry(by: "Mom")?.amount == 3)
@@ -522,6 +529,14 @@ struct DraftTests {
         #expect(draft.amount == 12)
         draft.kind = .breastMilk
         #expect(draft.amount == 2.5)
+        // Changing the other kind's amount means it was that kind.
+        draft = Draft(editing: log.entries[0], unit: .oz, log: log)
+        draft.step(.nursed, up: true)
+        #expect(draft.kind == .left)
+        draft.step(.handFed, up: true)
+        #expect(draft.kind == .formula && draft.amount == 3)
+        draft.set(.nursed, to: 20)
+        #expect(draft.kind == .left && draft.amount == 20)
         draft = Draft(editing: LogEntry(kind: .left, amount: 20, at: .now, by: "Mom"), unit: .oz)
         draft.kind = .breastMilk
         #expect(draft.amount == 2)
@@ -646,8 +661,10 @@ struct DraftTests {
         store.setBorn(.now)
         #expect(store.log.stage() == .firstDay)
         #expect(Calendar.current.isDateInToday(store.born!))
-        store.setBorn(.now - 9 * 86400)
-        #expect(store.log.stage() == .secondWeek)
+        let born = Date.now - 6 * 86400
+        store.setBorn(born)
+        #expect(store.log.stage() == .seventhDay)
+        #expect(abs(store.born!.timeIntervalSince(born)) < 60)
         store.setBorn(nil)
         #expect(store.born == nil)
         #expect(store.log.born == nil)

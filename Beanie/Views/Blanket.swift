@@ -18,8 +18,6 @@ extension View {
 struct Blanket<Header: View, Content: View>: View {
     let hem: Color
     let rib: Color
-    /// Down to the hat, when the sheet needs the room.
-    var isTuckedIn = false
     /// Set to false to put it away. The screen behind is told once it's gone.
     @Binding var isOpen: Bool
     let onClosed: () -> Void
@@ -31,6 +29,10 @@ struct Blanket<Header: View, Content: View>: View {
     /// Not before it has come to rest: the second tap of a double tap on Feed would save one.
     @State private var isReady = false
     @State private var height: CGFloat = 700
+    /// From the top of the screen's safe area to its bottom edge.
+    @State private var room: CGFloat = 790
+    /// Down to the hat, when the sheet needs the room.
+    @State private var isTuckedIn = false
     @State private var pull: CGFloat = 0
     @GestureState private var isPulling = false
 
@@ -47,7 +49,10 @@ struct Blanket<Header: View, Content: View>: View {
                     .padding(.top, 6)
                     .padding(.horizontal, 5)
                     .padding(.bottom, 8)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                        height = $0
+                        tuckIn()
+                    }
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.hidden)
@@ -59,6 +64,10 @@ struct Blanket<Header: View, Content: View>: View {
             .allowsHitTesting(isReady && isOpen)
         }
         .accessibilityElement(children: .contain)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+            room = $0
+            tuckIn()
+        }
         .ignoresSafeArea(.container, edges: .bottom)
         .accessibilityAction(.escape) { isOpen = false }
         .onAppear {
@@ -79,7 +88,12 @@ struct Blanket<Header: View, Content: View>: View {
         }
     }
 
-    private var peek: CGFloat { isTuckedIn ? 50 : 118 }
+    private static var hat: CGFloat { 50 }
+    private static var face: CGFloat { 118 }
+    private var peek: CGFloat { isTuckedIn ? Self.hat : Self.face }
+
+    /// The whole face, if everything still fits below it.
+    private func tuckIn() { isTuckedIn = height - peek + Self.face > room }
 
     /// What's knitted is solid: the hem, and the buttons that save. The rest is glass, with the screen behind it showing through.
     private var blanket: some View {
@@ -114,7 +128,7 @@ struct Blanket<Header: View, Content: View>: View {
         }
         // Beside the baby there's nothing but the screen behind, and tapping that closes it.
         .background(alignment: .top) { Color.clear.frame(height: peek).contentShape(.rect).onTapGesture { isOpen = false }.accessibilityHidden(true) }
-        .animation(.spring(duration: 0.45, bounce: 0.25), value: isTuckedIn)
+        .animation(isReady ? .spring(duration: 0.45, bounce: 0.25) : nil, value: isTuckedIn)
     }
 
     /// By the hem or the title. Lower down, letting go over a button would save something.
@@ -185,7 +199,8 @@ struct Pillow: ButtonStyle {
             .background { RoundedRectangle(cornerRadius: radius, style: .continuous).fill(lip).padding(.top, isDown ? depth * 0.8 : 0) }
             .opacity(isEnabled ? 1 : 0.4)
             .scaleEffect(x: isDown ? 1.02 : 1, y: isDown ? 0.97 : 1, anchor: .bottom)
-            // Down at once, so that a quick tap shows too.
+            // Filled at once, so that a quick tap shows too, whatever else is moving.
+            .animation(isFilled ? .easeOut(duration: 0.04) : .spring(duration: 0.3, bounce: 0.4), value: isFilled)
             .animation(isDown ? .easeOut(duration: 0.06) : .spring(duration: 0.3, bounce: 0.4), value: isDown)
             .contentShape(.rect)
     }

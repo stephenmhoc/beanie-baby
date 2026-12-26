@@ -62,7 +62,7 @@ struct SettingsView: View {
                         .font(.body.bold())
                         .fontDesign(.rounded)
                 } footer: {
-                    if store.born == nil, born == nil { Text("Add a birth date, and the guide and the amounts you’re offered follow your baby’s age.").fontWeight(.medium) }
+                    if store.born == nil, born == nil { Text("Add when your baby was born, and the guide and the amounts you’re offered follow your baby’s age.").fontWeight(.medium) }
                 }
                 .listRowBackground(Color.card)
                 Section {
@@ -171,9 +171,9 @@ struct SettingsView: View {
     @ViewBuilder private var birthday: some View {
         LabeledContent("Born") {
             if born != nil {
-                HStack(spacing: 4) {
-                    // Up to and including today: a birthday is kept as noon, which may still be to come.
-                    DatePicker("Born", selection: Binding { born ?? .now } set: { born = $0 }, in: ...(Calendar.current.startOfDay(for: .now) + 86399), displayedComponents: .date).labelsHidden()
+                HStack(spacing: 8) {
+                    // Not in the future, except for one from another time zone or without a time.
+                    DatePicker("Born", selection: Binding { born ?? .now } set: { born = $0 }, in: ...max(.now, born ?? .now)).labelsHidden()
                     Button("Clear", systemImage: "xmark.circle.fill") { born = nil }
                         .labelStyle(.iconOnly).foregroundStyle(.quiet).frame(width: 36, height: 44)
                 }

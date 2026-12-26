@@ -14,9 +14,10 @@ struct DaySummary: View {
         VStack(alignment: .leading, spacing: 6) {
             if let age = Self.age(born: store.born, on: day.start) {
                 HStack(spacing: 8) {
+                    Text(age).font(.subheadline.weight(.bold)).foregroundStyle(.quiet)
                     Image(.mascot).resizable().frame(width: 34, height: 36).accessibilityHidden(true)
-                    Text(age).font(.headline.weight(.heavy))
                 }
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
             columns {
                 fact(day.feeds, day.feeds == 1 ? "feed" : "feeds", .feedText, .feeds, day.feedsInOrder, slots, day.feedDetails(in: store.unit))

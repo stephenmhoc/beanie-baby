@@ -13,10 +13,13 @@ struct Draft: Identifiable, Equatable {
     /// Nil means now, whenever it's saved.
     var time: Date?
     var note = NoteDraft()
+    /// What it probably was, if it turns out to have been the other way to feed.
+    var side = Kind.left
+    var milk = Kind.breastMilk
 
     static func newFeed(after log: Log, unit: VolumeUnit) -> Draft {
         let kind = log.nextFeed
-        return Draft(id: UUID(), isFeed: true, original: nil, unit: unit, kind: kind,
+        return Draft(id: UUID(), isFeed: true, original: nil, unit: unit,
                      minutes: log.lastAmount(kind.isNursing ? kind : log.lastNursed), volume: lastVolume(log, unit))
     }
 
@@ -49,7 +52,13 @@ struct Draft: Identifiable, Equatable {
     mutating func step(_ group: Group, up: Bool) {
         let shown = self[keyPath: group.amount], step = group.kind.step(unit, from: shown, up: up)
         let steps = shown / step
-        self[keyPath: group.amount] = max(step, (up ? (steps + 0.01).rounded(.down) + 1 : (steps - 0.01).rounded(.up) - 1) * step)
+        set(group, to: max(step, (up ? (steps + 0.01).rounded(.down) + 1 : (steps - 0.01).rounded(.up) - 1) * step))
+    }
+
+    /// Someone who changes the other kind's amount on a feed they're editing means it was that kind. Otherwise saving would drop it.
+    mutating func set(_ group: Group, to amount: Double) {
+        self[keyPath: group.amount] = amount
+        if original != nil, kind?.isHandFed != (group == .handFed) { kind = group == .handFed ? milk : side }
     }
 
     func canGoDown(_ group: Group) -> Bool {
@@ -78,7 +87,8 @@ extension Draft {
         let shown = entry.kind.shown(entry.amount, in: unit)
         self.init(id: entry.id, isFeed: entry.kind.isFeed, original: entry, unit: unit, kind: entry.kind,
                   minutes: entry.kind.isNursing ? shown : log.lastAmount(log.lastNursed), volume: entry.kind.isHandFed ? shown : Self.lastVolume(log, unit),
-                  time: entry.at, note: NoteDraft(entry.note))
+                  time: entry.at, note: NoteDraft(entry.note),
+                  side: entry.kind.isNursing ? entry.kind : log.lastNursed, milk: entry.kind.isHandFed ? entry.kind : log.nextMilk)
     }
 }
 
@@ -101,25 +111,23 @@ struct EntrySheet: View {
 
     private var isEditing: Bool { draft.original != nil }
 
-    /// Only the hat shows when the room is needed: on a small iPhone, with large type, or on a longer sheet.
-    private var isTuckedIn: Bool {
-        let screen = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen.bounds.height ?? 852
-        return screen < 800 || typeSize > .xxLarge || (draft.isFeed && (showsNote || isEditing))
-    }
-
     var body: some View {
-        Blanket(hem: draft.isFeed ? .hemFeed : .hemDiaper, rib: draft.isFeed ? .hemFeedRib : .hemDiaperRib, isTuckedIn: isTuckedIn, isOpen: $isOpen) { dismiss() } header: {
+        Blanket(hem: draft.isFeed ? .hemFeed : .hemDiaper, rib: draft.isFeed ? .hemFeedRib : .hemDiaperRib, isOpen: $isOpen) { dismiss() } header: {
             header
         } content: {
             if draft.isFeed {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
                         time
-                        noteButton.fixedSize(horizontal: true, vertical: false)
+                        noteButton().fixedSize(horizontal: true, vertical: false)
+                    }
+                    HStack(spacing: 8) {
+                        time
+                        noteButton(isShort: true).fixedSize(horizontal: true, vertical: false)
                     }
                     VStack(spacing: 8) {
                         time
-                        noteButton
+                        noteButton()
                     }
                 }
             } else {
@@ -143,6 +151,7 @@ struct EntrySheet: View {
                 }
                 .padding(.top, 4)
             }
+            if let problem { Text(problem).font(.callout.bold()).foregroundStyle(.red) }
             if isEditing {
                 HStack(spacing: 10) {
                     Button("Delete", systemImage: "trash", role: .destructive, action: delete)
@@ -158,7 +167,6 @@ struct EntrySheet: View {
                         .buttonStyle(Pillow(isFeed: draft.isFeed, isOn: true, height: 68))
                 }
             }
-            if let problem { Text(problem).font(.callout.bold()).foregroundStyle(.red) }
         }
         .fontDesign(.rounded)
         .foregroundStyle(.ink)
@@ -233,10 +241,10 @@ struct EntrySheet: View {
     }
 
     /// A feed's notes stay out of the way until they're wanted.
-    private var noteButton: some View {
+    private func noteButton(isShort: Bool = false) -> some View {
         Button { withAnimation(.spring(duration: 0.45, bounce: 0.25)) { showsNote.toggle() } } label: {
             HStack(spacing: 8) {
-                Text("Note").font(.body.weight(.heavy))
+                if !isShort { Text("Note").font(.body.weight(.heavy)) }
                 Image(systemName: draft.note.text == nil ? "pencil" : "checkmark").font(.body.weight(.bold))
             }
             .lineLimit(1)
@@ -282,7 +290,7 @@ struct EntrySheet: View {
     private func isOther(_ group: Draft.Group) -> Bool { isEditing && (draft.kind?.isHandFed == true) != (group == .handFed) }
 
     /// For each part by itself: fading a whole block with glass in it leaves nothing there that can be tapped.
-    private func strength(_ group: Draft.Group) -> Double { isOther(group) ? 0.4 : 1 }
+    private func strength(_ group: Draft.Group) -> Double { isOther(group) ? 0.55 : 1 }
 
     private func title(_ name: String) -> some View { Text(name).font(.title3.weight(.heavy)).fixedSize().accessibilityAddTraits(.isHeader) }
 
@@ -296,7 +304,7 @@ struct EntrySheet: View {
             // Farther than a few taps: the amounts that suit the baby's age.
             Menu {
                 ForEach(store.log.quickAmounts(group.kind, unit: draft.unit), id: \.self) { value in
-                    Button(group.kind.text(value, in: draft.unit)) { draft[keyPath: group.amount] = value }
+                    Button(group.kind.text(value, in: draft.unit)) { draft.set(group, to: value) }
                 }
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -329,8 +337,8 @@ struct EntrySheet: View {
     }
 
     private func button(_ kind: Kind, art: CGFloat, spacing: CGFloat, height: CGFloat) -> some View {
-        // A new entry isn't anything yet, so none of them looks chosen until it's touched.
-        let isOn = isEditing && kind == draft.kind
+        // A new entry isn't anything until one is touched. That one stays filled while the sheet goes: a quick tap is over before it shows.
+        let isOn = (isEditing || isSaved) && kind == draft.kind
         return Button {
             draft.kind = kind
             if !isEditing { save() }
@@ -357,7 +365,15 @@ struct EntrySheet: View {
         guard !isSaved, isOpen, let entry = draft.entry(by: store.myName) else { return }
         if isEditing ? store.update(entry, from: draft.original) : store.add(entry) {
             isSaved = true
-            isOpen = false
+            if isEditing {
+                isOpen = false
+            } else {
+                // Long enough to see which one it was.
+                Task {
+                    try? await Task.sleep(for: .seconds(0.12))
+                    isOpen = false
+                }
+            }
             return
         }
         // Still open, so nothing typed is lost. An alert couldn't appear over this sheet.

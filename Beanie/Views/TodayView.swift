@@ -67,7 +67,8 @@ struct TodayView: View {
                 }
             }
             .safeAreaBar(edge: .top, spacing: 0) { totals(day, log) }
-            .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+            // Like the header: the list blurs away under it.
+            .safeAreaBar(edge: .bottom, spacing: 0) { bottomBar }
         }
         .entrySheet($draft)
         // Two sheets can't change places at once: a feed asked for meanwhile waits until Settings has gone.
@@ -179,7 +180,6 @@ struct TodayView: View {
         .padding(.horizontal, 16)
         .padding(.top, 12)
         .padding(.bottom, 4)
-        .background(.ground)
         .animation(.snappy, value: store.toast)
     }
 

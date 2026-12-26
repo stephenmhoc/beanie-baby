@@ -22,7 +22,7 @@ final class Store {
     private(set) var babies: [Baby] = []
     /// Empty until somebody fills it in. Kept here because a change inside `Baby` doesn't redraw the screens.
     private(set) var babyName = ""
-    /// The day the baby was born, once someone has filled it in.
+    /// When the baby was born, once someone has filled it in.
     private(set) var born: Date?
     private(set) var log = Log()
     /// Some moment today, kept current across midnight and time zones.
@@ -283,9 +283,9 @@ final class Store {
         save()
     }
 
-    func setBorn(_ day: Date?) {
-        guard let baby, day?.asBirthday != baby.born else { return }
-        baby.born = day?.asBirthday
+    func setBorn(_ born: Date?) {
+        guard let baby, born?.asBirthday != baby.born else { return }
+        baby.born = born?.asBirthday
         save()
     }
 
