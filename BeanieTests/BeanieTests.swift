@@ -43,8 +43,8 @@ struct LogTests {
 
     @Test func saysHowLongAgo() {
         #expect(date(26, 1).ago(from: date(26, 3, 5)) == "2h 5m ago")
-        #expect(date(26, 3, 5).ago(from: date(26, 3, 5) + 40) == "Just now")
-        #expect(date(26, 3, 5).ago(from: date(26, 3)) == "Just now")
+        #expect(date(26, 3, 5).ago(from: date(26, 3, 5) + 40) == "just now")
+        #expect(date(26, 3, 5).ago(from: date(26, 3)) == "just now")
     }
 
     @Test func countsACopiedEntryOnce() {

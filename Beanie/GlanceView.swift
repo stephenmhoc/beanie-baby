@@ -74,7 +74,7 @@ struct GlanceView: View {
                     .contentTransition(.numericText())
                 Text(label).font(.subheadline.bold()).foregroundStyle(.ink)
             }
-            Text(last.map { "\($0.at.ago(from: moment.date)), \($0.kind.name)" } ?? "None yet")
+            Text(last.map { "\($0.kind.name), \($0.at.ago(from: moment.date))" } ?? "None yet")
                 .font(.caption.weight(.semibold)).foregroundStyle(.quiet)
         }
         .lineLimit(1)

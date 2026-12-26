@@ -82,7 +82,7 @@ extension Date {
     /// "2h 5m ago", so nobody has to work it out at 3 AM.
     func ago(from now: Date, width: Duration.UnitsFormatStyle.UnitWidth = .narrow) -> String {
         let minutes = Int(now.timeIntervalSince(self) / 60)
-        guard minutes > 0 else { return "Just now" }
+        guard minutes > 0 else { return "just now" }
         return Duration.seconds(minutes * 60).formatted(.units(allowed: [.days, .hours, .minutes], width: width, maximumUnitCount: 2)) + " ago"
     }
 }

@@ -115,12 +115,6 @@ struct TodayView: View {
         .padding(.bottom, 8)
     }
 
-    /// With the weekday, unless it was today.
-    private func clock(_ date: Date) -> String {
-        let time = date.formatted(date: .omitted, time: .shortened)
-        return date >= Calendar.current.startOfDay(for: store.today) ? time : "\(date.formatted(.dateTime.weekday())) \(time)"
-    }
-
     private var title: String { store.babyName.isEmpty ? "Today" : "\(store.babyName) today" }
 
     private func total(_ count: Int, _ label: String, last: LogEntry?, color: Color) -> some View {
@@ -133,23 +127,13 @@ struct TodayView: View {
                 Text(label).font(.title3.bold())
             }
             if let last {
-                HStack(spacing: 8) {
-                    KindIcon(kind: last.kind, size: 18)
-                        .foregroundStyle(color)
-                        .frame(width: 32, height: 32)
-                        .background(last.kind.isFeed ? .feedTint : .diaperTint, in: .circle)
-                    VStack(alignment: .leading, spacing: 0) {
-                        TimelineView(.everyMinute) { timeline in
-                            let now = max(timeline.date, .now)
-                            Text(last.at.ago(from: now))
-                                .font(.callout.weight(.heavy))
-                                .accessibilityLabel("Last \(last.at.ago(from: now, width: .wide))")
-                        }
-                        Text("\(last.kind.name), \(clock(last.at))")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.quiet)
-                    }
+                TimelineView(.everyMinute) { timeline in
+                    let now = max(timeline.date, .now)
+                    Text("\(last.kind.name), \(last.at.ago(from: now))")
+                        .accessibilityLabel("Last \(last.kind.name), \(last.at.ago(from: now, width: .wide))")
                 }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.quiet)
             }
         }
         // Lists reset the font design, so their content sets it again.
