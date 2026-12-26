@@ -3,8 +3,13 @@ import SwiftUI
 /// What babies usually need, by age. Every number comes from the Cleveland Clinic page linked at the bottom;
 /// what that page doesn't say isn't here either.
 struct FeedingGuide: View {
+    /// By itself, over whatever was open.
+    struct Sheet: View {
+        @Environment(\.dismiss) private var dismiss
+        var body: some View { NavigationStack { FeedingGuide().toolbar { Button("Done") { dismiss() } } } }
+    }
+
     @Environment(Store.self) private var store
-    @Environment(\.dismiss) private var dismiss
 
     static let source = URL(string: "https://my.clevelandclinic.org/health/articles/9693-feeding-your-baby-the-first-year")!
 
@@ -49,61 +54,64 @@ struct FeedingGuide: View {
     ]
 
     var body: some View {
-        NavigationStack {
-            List {
-                section("Pumped breast milk, each feed", footer: "The source has no chart for formula. Ask your pediatrician how much.") {
-                    ForEach(Self.ages) { age in
-                        HStack {
-                            Text(age.name).bold()
-                            Spacer()
-                            VStack(alignment: .trailing) {
-                                Text(age.each(store.unit)).bold().foregroundStyle(.feedText)
-                                if let total = age.total(store.unit) { Text(total).font(.caption).foregroundStyle(.quiet) }
-                            }
+        let stage = store.log.stage()
+        List {
+            section("Pumped breast milk, each feed", footer: "The source has no chart for formula. Ask your pediatrician how much.") {
+                ForEach(Array(Self.ages.enumerated()), id: \.offset) { index, age in
+                    let isNow = index == stage?.rawValue
+                    HStack {
+                        Text(age.name).bold()
+                        if isNow {
+                            Text("Now").font(.caption.weight(.heavy)).foregroundStyle(.white)
+                                .padding(.horizontal, 8).padding(.vertical, 3).background(.feed, in: .capsule)
                         }
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-                section("How often, first two months") {
-                    LabeledContent("Breastfed", value: "8–12 times a day").bold()
-                    LabeledContent("Formula", value: "6–10 times a day").bold()
-                }
-                section("Hungry or full?") {
-                    fact("Hungry", "Hands to mouth, smacking lips, turning toward the breast, fussing. Crying comes late.")
-                    fact("Full", "Closes their mouth, turns away, relaxes their hands.")
-                    fact("Too much", "Spit-up, gas or a sore tummy can mean they had more than they needed.")
-                }
-                section("Later") {
-                    fact("Around 6 months", "Solid foods can start, when they sit up with little help and hold their head steady.")
-                    fact("Not in the first year", "Honey, cow’s milk to drink, or juice. Never put cereal in a bottle.")
-                }
-                section("Call your pediatrician") {
-                    fact("Any time you’re unsure", "Especially if they seem to eat too little or too much, or poop is watery or has mucus. If they were born early or have a medical condition, ask what’s right for them.")
-                }
-                Section {
-                    Link(destination: Self.source) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Cleveland Clinic").bold()
-                                Text("Feeding Your Baby: The First Year").font(.subheadline).foregroundStyle(.quiet)
-                            }
-                            Spacer()
-                            Image(systemName: "arrow.up.right").accessibilityHidden(true)
+                        Spacer()
+                        VStack(alignment: .trailing) {
+                            Text(age.each(store.unit)).bold().foregroundStyle(.feedText)
+                            if let total = age.total(store.unit) { Text(total).font(.caption).foregroundStyle(.quiet) }
                         }
                     }
-                } footer: {
-                    Text("Summarized from this page, last updated in September 2023. Every baby is different, and this isn’t medical advice.")
+                    .accessibilityElement(children: .combine)
+                    .listRowBackground(isNow ? Color.feedTint : .card)
                 }
-                .listRowBackground(Color.card)
             }
-            .fontDesign(.rounded)
-            .scrollContentBackground(.hidden)
-            .background(.ground)
-            .navigationTitle("Feeding guide")
-            .toolbarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() } }
+            section("How often, first two months") {
+                LabeledContent("Breastfed", value: "8–12 times a day").bold()
+                LabeledContent("Formula", value: "6–10 times a day").bold()
+            }
+            section("Hungry or full?") {
+                fact("Hungry", "Hands to mouth, smacking lips, turning toward the breast, fussing. Crying comes late.")
+                fact("Full", "Closes their mouth, turns away, relaxes their hands.")
+                fact("Too much", "Spit-up, gas or a sore tummy can mean they had more than they needed.")
+            }
+            section("Later") {
+                fact("Around 6 months", "Solid foods can start, when they sit up with little help and hold their head steady.")
+                fact("Not in the first year", "Honey, cow’s milk to drink, or juice. Never put cereal in a bottle.")
+            }
+            section("Call your pediatrician") {
+                fact("Any time you’re unsure", "Especially if they seem to eat too little or too much, or poop is watery or has mucus. If they were born early or have a medical condition, ask what’s right for them.")
+            }
+            Section {
+                Link(destination: Self.source) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Cleveland Clinic").bold()
+                            Text("Feeding Your Baby: The First Year").font(.subheadline).foregroundStyle(.quiet)
+                        }
+                        Spacer()
+                        Image(systemName: "arrow.up.right").accessibilityHidden(true)
+                    }
+                }
+            } footer: {
+                Text("Summarized from this page, last updated in September 2023. Every baby is different, and this isn’t medical advice.")
+            }
+            .listRowBackground(Color.card)
         }
         .fontDesign(.rounded)
+        .scrollContentBackground(.hidden)
+        .background(.ground)
+        .navigationTitle("Feeding guide")
+        .toolbarTitleDisplayMode(.inline)
         .foregroundStyle(.ink)
     }
 

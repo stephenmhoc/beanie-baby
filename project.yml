@@ -50,7 +50,7 @@ targets:
   BeanieWidgets:
     type: app-extension
     platform: iOS
-    sources: [BeanieWidgets, Beanie/Log.swift, Beanie/Quick.swift, Beanie/KindIcon.swift, Beanie/GlanceView.swift, Beanie/StatsView.swift, Beanie/Assets.xcassets]
+    sources: [BeanieWidgets, Beanie/Log.swift, Beanie/Quick.swift, Beanie/KindIcon.swift, Beanie/GlanceView.swift, Beanie/StatsView.swift, Beanie/Marks.swift, Beanie/Assets.xcassets]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.merimerimeri.BeanieBaby.Widgets

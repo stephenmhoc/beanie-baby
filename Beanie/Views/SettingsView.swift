@@ -13,10 +13,11 @@ struct SettingsView: View {
     @State private var asksToRemove = false
     /// The baby's name when this opened, so an unedited field can't undo someone else's change.
     @State private var loadedName = ""
+    @State private var born: Date?
+    @State private var loadedBorn: Date?
     @State private var isWorking = false
     @State private var problem: String?
     @State private var syncProblem: String?
-    @State private var showsGuide = false
 
     var body: some View {
         @Bindable var store = store
@@ -24,6 +25,7 @@ struct SettingsView: View {
             List {
                 Section {
                     field("Baby’s name", text: $babyName, prompt: "Add a name")
+                    birthday
                     field("You", text: $myName, prompt: "Your name")
                     LabeledContent("Hand fed in") {
                         Picker("Hand fed in", selection: $store.unit) {
@@ -53,6 +55,15 @@ struct SettingsView: View {
                 }
                 .font(.body.bold())
                 .fontDesign(.rounded)
+                .listRowBackground(Color.card)
+                Section {
+                    // It shows the baby's age, which may only just have been filled in.
+                    NavigationLink("Feeding guide") { FeedingGuide().onAppear(perform: saveNames) }
+                        .font(.body.bold())
+                        .fontDesign(.rounded)
+                } footer: {
+                    if store.born == nil, born == nil { Text("Add a birth date, and the guide and the amounts you’re offered follow your baby’s age.").fontWeight(.medium) }
+                }
                 .listRowBackground(Color.card)
                 Section {
                     NavigationLink("Import from Notes") { ImportView { dismiss() } }
@@ -101,12 +112,8 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Feeding guide", systemImage: "info") { showsGuide = true }
-                }
                 ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
             }
-            .sheet(isPresented: $showsGuide) { FeedingGuide() }
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 14) {
@@ -132,6 +139,8 @@ struct SettingsView: View {
         .onAppear {
             babyName = store.babyName
             loadedName = store.babyName
+            born = store.born
+            loadedBorn = store.born
             myName = store.myName
         }
         .onDisappear(perform: saveNames)
@@ -159,7 +168,30 @@ struct SettingsView: View {
         .frame(minHeight: 36)
     }
 
+    @ViewBuilder private var birthday: some View {
+        LabeledContent("Born") {
+            if born != nil {
+                HStack(spacing: 4) {
+                    // Up to and including today: a birthday is kept as noon, which may still be to come.
+                    DatePicker("Born", selection: Binding { born ?? .now } set: { born = $0 }, in: ...(Calendar.current.startOfDay(for: .now) + 86399), displayedComponents: .date).labelsHidden()
+                    Button("Clear", systemImage: "xmark.circle.fill") { born = nil }
+                        .labelStyle(.iconOnly).foregroundStyle(.quiet).frame(width: 36, height: 44)
+                }
+                .buttonStyle(.borderless)
+            } else {
+                Button("Add a date") { born = .now }
+            }
+        }
+        .font(.body.bold())
+        .fontDesign(.rounded)
+        .frame(minHeight: 36)
+    }
+
     private func saveNames() {
+        if born != loadedBorn {
+            store.setBorn(born)
+            (born, loadedBorn) = (store.born, store.born)
+        }
         if babyName.trimmed != loadedName {
             store.rename(baby: babyName.trimmed)
             loadedName = babyName.trimmed
@@ -206,6 +238,7 @@ struct SettingsView: View {
     private func removeLog() {
         // Whatever is in the field belongs to the log that's going.
         babyName = loadedName
+        born = loadedBorn
         isWorking = true
         Task {
             defer { isWorking = false }

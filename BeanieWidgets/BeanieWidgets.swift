@@ -66,9 +66,9 @@ struct Moments: TimelineProvider {
         let midnight = Calendar.current.startOfDay(for: .now)
         var entries = [LogEntry(kind: .left, amount: 15, at: max(midnight, .now - 2 * 3600), by: ""), LogEntry(kind: .pee, at: max(midnight, .now - 5400), by: "")]
         for day in 1...4 {
-            let start = midnight + 12 * 3600 - Double(day) * 86400
-            for second in 0..<(7 + day % 3) { entries.append(LogEntry(kind: .left, amount: 15, at: start + Double(second), by: "")) }
-            for second in 0..<(5 + day % 2) { entries.append(LogEntry(kind: .pee, at: start + Double(second), by: "")) }
+            let start = midnight + 3600 - Double(day) * 86400
+            for index in 0..<(7 + day % 3) { entries.append(LogEntry(kind: index % 3 == 2 ? .breastMilk : .left, amount: 15, at: start + Double(index) * 7200, by: "")) }
+            for index in 0..<(5 + day % 2) { entries.append(LogEntry(kind: index % 3 == 2 ? .poop : .pee, at: start + Double(index) * 7200, by: "")) }
         }
         return Log(entries)
     }

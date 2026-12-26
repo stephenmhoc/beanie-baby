@@ -37,7 +37,9 @@ import Testing
         entry.id = UUID()
         entry.kind = Kind.pee.rawValue
         entry.at = .now
+        entry.note = "Schema"
         entry.baby = baby
+        baby.born = .now
         try container.viewContext.save()
 
         let share = try await container.share([baby], to: nil).1

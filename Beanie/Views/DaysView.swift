@@ -4,9 +4,15 @@ struct DaysView: View {
     @Environment(Store.self) private var store
 
     var body: some View {
-        List(store.log.days) { day in
-            NavigationLink { DayView(date: day.start) } label: { DayRow(day: day, today: store.today) }
-                .listRowBackground(Color.card)
+        List {
+            Section {
+                ForEach(store.log.days) { day in
+                    NavigationLink { DayView(date: day.start) } label: { DayRow(day: day, today: store.today) }
+                        .listRowBackground(Color.card)
+                }
+            } header: {
+                if !store.log.days.isEmpty { ShadeKey().fontDesign(.rounded).textCase(nil) }
+            }
         }
         .overlay {
             if store.log.days.isEmpty { ContentUnavailableView("No days yet", systemImage: "calendar") }
@@ -30,20 +36,22 @@ private struct DayRow: View {
                 Text(day.start, format: .dateTime.month(.abbreviated).day())
                     .font(.subheadline.weight(.medium)).foregroundStyle(.quiet)
             }
-            line(day.feeds, day.feeds == 1 ? "feed" : "feeds", text: .feedText, dot: Circle(), fill: .feedText)
-            line(day.diapers, day.diapers == 1 ? "diaper" : "diapers", text: .diaperText, dot: RoundedRectangle(cornerRadius: 2), fill: .diaper)
+            line(day.feeds, day.feeds == 1 ? "feed" : "feeds", text: .feedText, dot: Circle(), marks: day.feedMarks, shades: .feeds, spoken: day.feedMarks.spoken("breast", "hand fed"))
+            line(day.diapers, day.diapers == 1 ? "diaper" : "diapers", text: .diaperText, dot: RoundedRectangle(cornerRadius: 2), marks: day.diaperMarks, shades: .diapers, spoken: day.diaperMarks.spoken("pee", "poop"))
         }
         .fontDesign(.rounded)
         .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
     }
 
-    private func line(_ count: Int, _ label: String, text: Color, dot: some Shape, fill: Color) -> some View {
+    private func line(_ count: Int, _ label: String, text: Color, dot: some Shape, marks: [Day.Mark], shades: Shades, spoken: String) -> some View {
         HStack(spacing: 10) {
             Text("\(count) \(label)").font(.body.bold()).foregroundStyle(text)
                 .frame(minWidth: 96, alignment: .leading)
-            HStack(spacing: 3) {
-                ForEach(0..<min(count, 14), id: \.self) { _ in dot.fill(fill).frame(width: 9, height: 9) }
+                .accessibilityLabel("\(count) \(label)\(spoken.isEmpty ? "" : ": \(spoken)")")
+            // A busy day goes on to a second row.
+            Flow(spacing: 3) {
+                ForEach(Array(marks.enumerated()), id: \.offset) { dot.fill(shades.fill($1)).frame(width: 9, height: 9) }
             }
             .accessibilityHidden(true)
         }
@@ -57,16 +65,28 @@ struct DayView: View {
 
     var body: some View {
         let day = store.log.day(date)
-        List(day.entries) { entry in
-            Button { draft = Draft(editing: entry, unit: store.unit) } label: { EntryRow(entry: entry) }
-                .buttonStyle(.plain)
-                .listRowInsets(.init(top: 0, leading: 14, bottom: 0, trailing: 16))
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.card)
-                .swipeActions {
-                    Button("Delete", systemImage: "trash", role: .destructive) { store.delete(entry.id) }
+        let topOffs = day.topOffs
+        let feeds = Dictionary(day.sittings.enumerated().flatMap { index, feed in feed.map { ($0.id, index) } }, uniquingKeysWith: { first, _ in first })
+        List {
+            if !day.entries.isEmpty {
+                Section { DaySummary(day: day) }
+                    .listRowBackground(Color.card)
+            }
+            Section {
+                ForEach(Array(day.entries.enumerated()), id: \.element.id) { index, entry in
+                    let row = DayEntryRow(entry: entry, above: thread(day, feeds, index - 1), below: thread(day, feeds, index), isTopOff: topOffs.contains(entry.id))
+                    Button { instantly { draft = Draft(editing: entry, unit: store.unit, log: store.log) } } label: { row }
+                    .buttonStyle(.plain)
+                    .listRowInsets(.init(top: 0, leading: 14, bottom: 0, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(row.patch)
+                    .swipeActions {
+                        Button("Delete", systemImage: "trash", role: .destructive) { store.delete(entry.id) }
+                    }
                 }
+            }
         }
+        .listSectionSpacing(12)
         .overlay {
             if day.entries.isEmpty { ContentUnavailableView("Nothing logged", systemImage: "calendar") }
         }
@@ -78,6 +98,13 @@ struct DayView: View {
             if let toast = store.toast { ToastView(toast: toast).padding(.horizontal, 16) }
         }
         .animation(.snappy, value: store.toast)
-        .sheet(item: $draft) { EntrySheet(draft: $0) }
+        .entrySheet($draft)
+    }
+
+    /// What ties an entry to the next one down.
+    private func thread(_ day: Day, _ feeds: [UUID: Int], _ index: Int) -> DayEntryRow.Thread {
+        guard day.entries.indices.contains(index), day.entries.indices.contains(index + 1) else { return .none }
+        guard let feed = feeds[day.entries[index].id] else { return .stitches }
+        return feeds[day.entries[index + 1].id] == feed ? .sameFeed : .stitches
     }
 }

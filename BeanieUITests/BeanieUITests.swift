@@ -4,8 +4,9 @@ import XCTest
 final class BeanieUITests: XCTestCase {
     override func setUp() async throws { continueAfterFailure = false }
 
-    private func launch(_ arguments: String...) -> XCUIApplication {
+    private func launch(_ arguments: String..., timeZone: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
+        if let timeZone { app.launchEnvironment["TZ"] = timeZone }
         app.launchArguments = ["-sample"] + arguments
         app.launch()
         return app
@@ -25,15 +26,30 @@ final class BeanieUITests: XCTestCase {
 
         // Two taps for a feed.
         app.buttons["Feed"].tap()
-        XCTAssert(app.buttons["Save"].waitForExistence(timeout: 5))
+        XCTAssert(app.buttons["Right"].waitForExistence(timeout: 5))
+        sleep(1)
         capture("2 feed")
-        app.buttons["Save"].tap()
+        app.buttons["Right"].tap()
         XCTAssert(app.staticTexts["Saved Right, 15 min"].waitForExistence(timeout: 5))
         capture("3 saved")
+
+        // A double tap only opens the sheet, although something that saves comes to lie under it.
+        app.buttons["Feed"].doubleTap()
+        XCTAssert(app.buttons["Close"].waitForExistence(timeout: 5))
+        sleep(1)
+        XCTAssert(app.buttons["Close"].exists)
+        // Nor does a tap that misses the buttons close it.
+        app.staticTexts["Nursed"].tap()
+        sleep(1)
+        XCTAssert(app.buttons["Close"].exists)
+        app.buttons["Close"].tap()
+        XCTAssert(app.buttons["Close"].waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Saved'")).firstMatch.exists)
 
         // Two taps for a diaper, then undo.
         app.buttons["Diaper"].tap()
         XCTAssert(app.buttons["Poop"].waitForExistence(timeout: 5))
+        sleep(1)
         capture("4 diaper")
         app.buttons["Poop"].tap()
         XCTAssert(app.staticTexts["Saved Poop"].waitForExistence(timeout: 5))
@@ -47,10 +63,13 @@ final class BeanieUITests: XCTestCase {
         XCTAssert(latest.isHittable)
         latest.tap()
         XCTAssert(app.staticTexts["Edit feed"].waitForExistence(timeout: 5))
-        app.buttons["Left"].tap()
+        app.buttons["Both"].firstMatch.tap()
+        sleep(1)
         capture("5 both")
-        app.buttons["Hand fed"].tap()
         app.buttons["Formula"].tap()
+        app.buttons["Hand fed"].tap()
+        XCTAssert(app.buttons["3 oz"].waitForExistence(timeout: 5))
+        capture("5 amounts")
         app.buttons["3 oz"].tap()
         capture("5 edit")
         app.buttons["Save"].tap()
@@ -64,12 +83,14 @@ final class BeanieUITests: XCTestCase {
         app.buttons["Settings"].tap()
         XCTAssert(app.buttons["Send an invite link"].waitForExistence(timeout: 5))
         capture("7 settings")
+        app.swipeUp()
         app.buttons["Siri"].tap()
         XCTAssert(app.staticTexts["“Log pee in Beanie”"].waitForExistence(timeout: 5))
         capture("7 siri")
         app.navigationBars["Hey Siri…"].buttons.firstMatch.tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sync now'")).firstMatch.tap()
         XCTAssert(app.buttons["Sync now, Synced just now"].waitForExistence(timeout: 5))
+        app.swipeDown()
         app.buttons["Feeding guide"].tap()
         XCTAssert(app.staticTexts["Pumped breast milk, each feed"].waitForExistence(timeout: 5))
         capture("16 guide")
@@ -77,6 +98,64 @@ final class BeanieUITests: XCTestCase {
         app.swipeUp(velocity: .fast)
         XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Cleveland Clinic'")).firstMatch.waitForExistence(timeout: 5))
         capture("17 guide end")
+    }
+
+    func testNotesAndTheDaysPage() {
+        let app = launch()
+        XCTAssert(app.buttons["Diaper"].waitForExistence(timeout: 10))
+        app.buttons["Diaper"].tap()
+        XCTAssert(app.buttons["Runny"].waitForExistence(timeout: 5))
+        app.buttons["Runny"].tap()
+        capture("20 diaper note")
+        app.buttons["Poop"].tap()
+        XCTAssert(app.staticTexts["Saved Poop"].waitForExistence(timeout: 5))
+        // Not on the home screen.
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Runny'")).firstMatch.exists)
+
+        app.buttons["Feed"].tap()
+        XCTAssert(app.buttons["Feeding guide"].waitForExistence(timeout: 5))
+        app.buttons["Feeding guide"].tap()
+        XCTAssert(app.staticTexts["Now"].waitForExistence(timeout: 5))
+        capture("21 guide from feed")
+        app.buttons["Done"].firstMatch.tap()
+        app.buttons["Add a note"].tap()
+        app.buttons["Bad latch"].tap()
+        let words = app.descendants(matching: .any)["Note"].firstMatch
+        XCTAssert(words.waitForExistence(timeout: 5))
+        words.tap()
+        words.typeText("better after a break\n")
+        capture("22 feed note")
+        app.buttons["Right"].tap()
+        XCTAssert(app.staticTexts["Saved Right, 15 min"].waitForExistence(timeout: 5))
+
+        app.buttons["Days"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Today'")).firstMatch.tap()
+        XCTAssert(app.staticTexts["For the pediatrician"].waitForExistence(timeout: 5))
+        let saved = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Bad latch, better after a break'")).firstMatch
+        XCTAssert(saved.waitForExistence(timeout: 5))
+        capture("23 today page")
+        saved.tap()
+        XCTAssert(app.buttons["Bad latch"].isSelected)
+        sleep(1)
+        capture("24 edit note")
+        app.buttons["Close"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Yesterday'")).firstMatch.tap()
+        XCTAssert(app.staticTexts["For the pediatrician"].waitForExistence(timeout: 5))
+        capture("25 yesterday")
+        app.swipeUp()
+        capture("25 yesterday more")
+    }
+
+    func testTheNightGoesOnAfterMidnight() {
+        // Wherever it's just past midnight now. These names count westward.
+        let hour = Calendar(identifier: .gregorian).dateComponents(in: .gmt, from: .now).hour!
+        let app = launch(timeZone: hour <= 12 ? "Etc/GMT+\(hour)" : "Etc/GMT-\(24 - hour)")
+        XCTAssert(app.staticTexts["Last night"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Nothing yet today"].exists)
+        capture("26 after midnight")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Left'")).firstMatch.tap()
+        XCTAssert(app.staticTexts["Edit feed"].waitForExistence(timeout: 5))
     }
 
     func testOpensAtTheLatestEntry() {
@@ -95,6 +174,8 @@ final class BeanieUITests: XCTestCase {
         app.buttons["Dad"].tap()
         app.buttons["Start logging"].tap()
         app.buttons["Settings"].tap()
+        XCTAssert(app.textFields["Baby’s name"].waitForExistence(timeout: 5))
+        app.swipeUp()
         app.buttons["Import from Notes"].tap()
         let note = app.textViews["Note"]
         XCTAssert(note.waitForExistence(timeout: 5))
@@ -124,6 +205,10 @@ final class BeanieUITests: XCTestCase {
 
         // The baby's name can come later.
         app.buttons["Settings"].tap()
+        let born = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Add a date' OR label == 'Born'")).firstMatch
+        XCTAssert(born.waitForExistence(timeout: 5))
+        born.tap()
+        XCTAssert(app.datePickers.firstMatch.waitForExistence(timeout: 5))
         let name = app.textFields["Baby’s name"]
         XCTAssert(name.waitForExistence(timeout: 5))
         name.tap()
@@ -139,10 +224,15 @@ final class BeanieUITests: XCTestCase {
         app.buttons["Done"].firstMatch.tap()
         app.buttons["Feed"].tap()
         XCTAssert(app.buttons["Hand fed"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("10 feed ml")
         app.buttons["Hand fed"].tap()
+        XCTAssert(app.buttons["10 ml"].waitForExistence(timeout: 5))
+        // Born today, so these are the first day's.
+        XCTAssert(app.buttons["1 ml"].exists)
         app.buttons["10 ml"].tap()
         capture("10 ml")
-        app.buttons["Save"].tap()
+        app.buttons["Breast milk"].tap()
         XCTAssert(app.staticTexts["Saved Breast milk, 10 ml"].waitForExistence(timeout: 5))
         capture("11 first entry")
     }

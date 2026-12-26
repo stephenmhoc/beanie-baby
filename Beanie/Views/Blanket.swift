@@ -1,0 +1,186 @@
+import SwiftUI
+
+extension View {
+    /// Presents an entry sheet. The system's own sheets put a pane of glass behind the baby.
+    func entrySheet(_ draft: Binding<Draft?>) -> some View {
+        fullScreenCover(item: draft) { EntrySheet(draft: $0).presentationBackground(.clear) }
+    }
+}
+
+/// Without the system's animation, because the blanket has its own.
+@MainActor func instantly(_ change: () -> Void) {
+    var transaction = Transaction()
+    transaction.disablesAnimations = true
+    withTransaction(transaction, change)
+}
+
+/// An entry sheet: a blanket with a knitted hem, and the baby asleep under it.
+struct Blanket<Header: View, Content: View>: View {
+    let hem: Color
+    let rib: Color
+    /// Down to the hat, when the sheet needs the room.
+    var isTuckedIn = false
+    /// Set to false to put it away. The screen behind is told once it's gone.
+    @Binding var isOpen: Bool
+    let onClosed: () -> Void
+    @ViewBuilder let header: Header
+    @ViewBuilder let content: Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isShown = false
+    @State private var isUp = false
+    /// Not before it has come to rest: the second tap of a double tap on Feed would save one.
+    @State private var isReady = false
+    @State private var height: CGFloat = 700
+    @State private var pull: CGFloat = 0
+    @GestureState private var isPulling = false
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.dim
+                .ignoresSafeArea()
+                .opacity(isShown ? 1 : 0)
+                .onTapGesture { if isReady { isOpen = false } }
+                .accessibilityHidden(true)
+            ScrollView {
+                blanket
+                    // For the pompom, which bounces a little higher.
+                    .padding(.top, 6)
+                    .padding(.horizontal, 5)
+                    .padding(.bottom, 8)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .scrollClipDisabled(pull > 0 || !isReady || !isShown)
+            .frame(maxHeight: height)
+            .offset(y: isShown || reduceMotion ? pull : height + 60)
+            .opacity(isShown || !reduceMotion ? 1 : 0)
+            .allowsHitTesting(isReady && isOpen)
+        }
+        .accessibilityElement(children: .contain)
+        .ignoresSafeArea(.container, edges: .bottom)
+        .accessibilityAction(.escape) { isOpen = false }
+        .onAppear {
+            withAnimation(.spring(duration: 0.42, bounce: 0.14)) { isShown = true }
+            withAnimation(.spring(duration: 0.6, bounce: 0.35).delay(0.14)) { isUp = true }
+        }
+        .task {
+            try? await Task.sleep(for: .seconds(0.35))
+            isReady = true
+        }
+        // Also when a call or Control Center cuts the drag short.
+        .onChange(of: isPulling) {
+            if !isPulling, isOpen { withAnimation(.spring(duration: 0.35, bounce: 0.3)) { pull = 0 } }
+        }
+        .onChange(of: isOpen) {
+            guard !isOpen else { return }
+            withAnimation(.smooth(duration: 0.26)) { isShown = false } completion: { instantly(onClosed) }
+        }
+    }
+
+    private var peek: CGFloat { isTuckedIn ? 50 : 118 }
+
+    /// What's knitted is solid: the hem, and the buttons that save. The rest is glass, with the screen behind it showing through.
+    private var blanket: some View {
+        ZStack(alignment: .top) {
+            Image(.mascot)
+                .resizable()
+                .frame(width: 124, height: 130)
+                .offset(y: isUp || reduceMotion ? 0 : 80)
+                // The sheet is glass, and the rest of the baby would show through it.
+                .mask(alignment: .top) { Rectangle().frame(height: peek + 20) }
+                .accessibilityHidden(true)
+            VStack(spacing: -20) {
+                hemline.zIndex(1)
+                VStack(spacing: 12) {
+                    header.contentShape(.rect).gesture(pulling)
+                    content
+                }
+                .padding(.top, 32)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 18)
+                .frame(maxWidth: .infinity)
+                // A tap that just misses a button only puts the keyboard away.
+                .background {
+                    Color.clear.contentShape(.rect)
+                        .onTapGesture { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+                        .accessibilityHidden(true)
+                }
+                .glassEffect(.regular.tint(.sheetTint), in: UnevenRoundedRectangle(topLeadingRadius: 22, bottomLeadingRadius: 38, bottomTrailingRadius: 38, topTrailingRadius: 22, style: .continuous))
+                .padding(.horizontal, 3)
+            }
+            .padding(.top, peek)
+        }
+        // Beside the baby there's nothing but the screen behind, and tapping that closes it.
+        .background(alignment: .top) { Color.clear.frame(height: peek).contentShape(.rect).onTapGesture { isOpen = false }.accessibilityHidden(true) }
+        .animation(.spring(duration: 0.45, bounce: 0.25), value: isTuckedIn)
+    }
+
+    /// By the hem or the title. Lower down, letting go over a button would save something.
+    private var pulling: some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .updating($isPulling) { _, isPulling, _ in isPulling = true }
+            .onChanged { pull = max(0, $0.translation.height) }
+            .onEnded { drag in
+                if drag.translation.height > 110 || drag.predictedEndTranslation.height > 260 { isOpen = false }
+            }
+    }
+
+    private var hemline: some View {
+        Canvas { context, size in
+            let gap = 15.0
+            let count = max(0, Int((size.width - 30) / gap))
+            let start = (size.width - Double(count) * gap) / 2
+            var ribs = Path()
+            for index in 0...count {
+                let x = start + Double(index) * gap
+                ribs.move(to: CGPoint(x: x, y: 12))
+                ribs.addLine(to: CGPoint(x: x, y: size.height - 15))
+            }
+            context.stroke(ribs, with: .color(rib), style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
+        }
+        .background(hem)
+        .overlay(alignment: .bottom) { Color.black.opacity(0.1).frame(height: 5) }
+        .frame(height: 42)
+        .clipShape(.capsule)
+        .shadow(color: .black.opacity(0.12), radius: 0, y: 3)
+        .contentShape(.rect)
+        .gesture(pulling)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A soft button that gives when it's pressed.
+struct Pillow: ButtonStyle {
+    let fill: Color
+    let lip: Color
+    let ink: Color
+    var height: CGFloat = 92
+    var radius: CGFloat = 26
+    var depth: CGFloat = 5
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let isDown = configuration.isPressed
+        configuration.label
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .padding(.horizontal, 4)
+            .foregroundStyle(ink)
+            .frame(maxWidth: .infinity, minHeight: height - depth)
+            .background(fill, in: .rect(cornerRadius: radius, style: .continuous))
+            // Light catches the top edge, as it does on the glass around it.
+            .overlay {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(LinearGradient(colors: [.white.opacity(0.5), .white.opacity(0)], startPoint: .top, endPoint: .center), lineWidth: 1)
+            }
+            .offset(y: isDown ? depth * 0.8 : 0)
+            .padding(.bottom, depth)
+            .background { RoundedRectangle(cornerRadius: radius, style: .continuous).fill(lip).padding(.top, isDown ? depth * 0.8 : 0) }
+            .opacity(isEnabled ? 1 : 0.4)
+            .scaleEffect(x: isDown ? 1.02 : 1, y: isDown ? 0.97 : 1, anchor: .bottom)
+            .animation(.spring(duration: 0.22, bounce: 0.4), value: isDown)
+            .contentShape(.rect)
+    }
+}

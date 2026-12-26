@@ -22,6 +22,8 @@ final class Store {
     private(set) var babies: [Baby] = []
     /// Empty until somebody fills it in. Kept here because a change inside `Baby` doesn't redraw the screens.
     private(set) var babyName = ""
+    /// The day the baby was born, once someone has filled it in.
+    private(set) var born: Date?
     private(set) var log = Log()
     /// Some moment today, kept current across midnight and time zones.
     private(set) var today = Date.now
@@ -47,6 +49,8 @@ final class Store {
     var problem: String?
     /// Asked for from outside the app: open the feed sheet.
     var wantsFeed = false
+    /// An entry sheet is open, wherever.
+    var isEntering = false
 
     var unit: VolumeUnit {
         didSet { defaults.set(unit.rawValue, forKey: "unit") }
@@ -279,6 +283,12 @@ final class Store {
         save()
     }
 
+    func setBorn(_ day: Date?) {
+        guard let baby, day?.asBirthday != baby.born else { return }
+        baby.born = day?.asBirthday
+        save()
+    }
+
     /// Someone else started this log and invited us.
     var isGuest: Bool { baby.map(isShared) ?? false }
 
@@ -453,6 +463,7 @@ final class Store {
         if row.amount != amount { row.amount = amount }
         if row.at != entry.at { row.at = entry.at }
         if row.by != entry.by { row.by = entry.by }
+        if row.note != entry.note { row.note = entry.note }
     }
 
     private func erase(_ id: UUID) {
@@ -506,6 +517,7 @@ final class Store {
         greetNewcomers()
 
         babyName = baby?.name ?? ""
+        born = baby?.born?.fromBirthday
         guard let baby else {
             log = Log()
             publish()
@@ -513,7 +525,7 @@ final class Store {
         }
         let rows = Entry.fetchRequest()
         rows.predicate = NSPredicate(format: "baby == %@", baby)
-        let updated = Log(((try? context.fetch(rows)) ?? []).compactMap(LogEntry.init))
+        let updated = Log(((try? context.fetch(rows)) ?? []).compactMap(LogEntry.init), born: born)
         if updated != log { log = updated }
         publish()
     }
@@ -694,6 +706,6 @@ extension LogEntry {
     /// Nil for an entry whose fields haven't all synced yet, or a kind from a newer version.
     init?(_ row: Entry) {
         guard let id = row.id, let kind = row.kind.flatMap(Kind.init), let at = row.at else { return nil }
-        self.init(id: id, kind: kind, amount: row.amount, at: at, by: row.by ?? "")
+        self.init(id: id, kind: kind, amount: row.amount, at: at, by: row.by ?? "", note: row.note.flatMap { $0.isEmpty ? nil : $0 })
     }
 }

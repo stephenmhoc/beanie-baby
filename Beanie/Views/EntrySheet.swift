@@ -7,19 +7,29 @@ struct Draft: Identifiable, Equatable {
     let original: LogEntry?
     let unit: VolumeUnit
     var kind: Kind?
-    /// As shown: minutes, or hand feeds in `unit`.
-    var amount: Double
+    /// Nursing and hand feeds each keep their own amount, as shown: minutes, and `unit`.
+    var minutes = 0.0
+    var volume = 0.0
     /// Nil means now, whenever it's saved.
     var time: Date?
+    var note = NoteDraft()
 
     static func newFeed(after log: Log, unit: VolumeUnit) -> Draft {
         let kind = log.nextFeed
-        return Draft(id: UUID(), isFeed: true, original: nil, unit: unit, kind: kind, amount: kind.shown(log.lastAmount(kind, unit: unit), in: unit))
+        return Draft(id: UUID(), isFeed: true, original: nil, unit: unit, kind: kind,
+                     minutes: log.lastAmount(kind.isNursing ? kind : log.lastNursed), volume: lastVolume(log, unit))
     }
 
     static func newDiaper() -> Draft {
-        Draft(id: UUID(), isFeed: false, original: nil, unit: .oz, amount: 0)
+        Draft(id: UUID(), isFeed: false, original: nil, unit: .oz)
     }
+
+    private static func lastVolume(_ log: Log, _ unit: VolumeUnit) -> Double {
+        log.nextMilk.shown(log.lastAmount(log.nextMilk, unit: unit), in: unit)
+    }
+
+    /// The one that goes with its kind.
+    var amount: Double { kind?.isHandFed == true ? volume : minutes }
 
     func at(_ now: Date = .now) -> Date {
         // An untouched time stays exactly as it was, even from a phone whose clock runs ahead.
@@ -36,170 +46,157 @@ struct Draft: Identifiable, Equatable {
     }
 
     /// To the next round amount, even from one logged in the other unit.
-    mutating func step(up: Bool) {
-        guard let step = kind?.step(unit) else { return }
-        let steps = amount / step
-        amount = max(step, (up ? (steps + 0.01).rounded(.down) + 1 : (steps - 0.01).rounded(.up) - 1) * step)
+    mutating func step(_ group: Group, up: Bool) {
+        let shown = self[keyPath: group.amount], step = group.kind.step(unit, from: shown, up: up)
+        let steps = shown / step
+        self[keyPath: group.amount] = max(step, (up ? (steps + 0.01).rounded(.down) + 1 : (steps - 0.01).rounded(.up) - 1) * step)
     }
 
-    mutating func pick(_ picked: Kind, log: Log) {
-        // "Hand fed" stands for whichever milk it was last time, until the other is picked.
-        if picked == .handFed, kind?.isHandFed == true { return }
-        let new: Kind = switch (kind, picked) {
-        case (_, .handFed): log.nextMilk
-        // Left and right each go on and off, as long as one stays on.
-        case (.left, .right), (.right, .left): .bothSides
-        case (.bothSides, .left): .right
-        case (.bothSides, .right): .left
-        default: picked
-        }
-        // Minutes and ounces don't convert, so changing between them starts from last time.
-        if let kind, kind.isNursing != new.isNursing { amount = new.shown(log.lastAmount(new, unit: unit), in: unit) }
-        kind = new
+    func canGoDown(_ group: Group) -> Bool {
+        let shown = self[keyPath: group.amount]
+        return shown > group.kind.step(unit, from: shown, up: false)
+    }
+
+    /// The two ways to feed, each with its own amount.
+    enum Group {
+        case nursed, handFed
+
+        var amount: WritableKeyPath<Draft, Double> { self == .nursed ? \.minutes : \.volume }
+        /// Any one of them, for its units and steps.
+        var kind: Kind { self == .nursed ? .left : .breastMilk }
     }
 
     func entry(by name: String, now: Date = .now) -> LogEntry? {
         guard let kind else { return nil }
-        return LogEntry(id: id, kind: kind, amount: kind.isFeed ? kind.stored(amount, in: unit) : 0, at: at(now), by: original?.by ?? name)
+        return LogEntry(id: id, kind: kind, amount: kind.isFeed ? kind.stored(amount, in: unit) : 0, at: at(now), by: original?.by ?? name, note: note.text)
     }
 }
 
 extension Draft {
-    init(editing entry: LogEntry, unit: VolumeUnit) {
+    /// The log says what to offer in case it turns out to have been the other kind of feed.
+    init(editing entry: LogEntry, unit: VolumeUnit, log: Log = Log()) {
+        let shown = entry.kind.shown(entry.amount, in: unit)
         self.init(id: entry.id, isFeed: entry.kind.isFeed, original: entry, unit: unit, kind: entry.kind,
-                  amount: entry.kind.shown(entry.amount, in: unit), time: entry.at)
+                  minutes: entry.kind.isNursing ? shown : log.lastAmount(log.lastNursed), volume: entry.kind.isHandFed ? shown : Self.lastVolume(log, unit),
+                  time: entry.at, note: NoteDraft(entry.note))
     }
 }
 
+/// A new entry is saved by tapping what it was. One being changed has a Save button.
 struct EntrySheet: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State var draft: Draft
-    /// Close to the final height, so the sheet doesn't jump once it has been measured.
-    @State private var height: CGFloat
+    @State private var isOpen = true
     @State private var problem: String?
+    @State private var showsGuide = false
+    @State private var showsNote: Bool
+    @State private var isSaved = false
 
     init(draft: Draft) {
         _draft = State(initialValue: draft)
-        _height = State(initialValue: draft.isFeed ? 460 : 290)
+        _showsNote = State(initialValue: !draft.isFeed || draft.note.text != nil)
     }
 
     private var isEditing: Bool { draft.original != nil }
 
+    /// Only the hat shows when the room is needed: on a small iPhone, with large type, or on a longer sheet.
+    private var isTuckedIn: Bool {
+        let screen = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen.bounds.height ?? 852
+        return screen < 800 || typeSize > .xxLarge || (draft.isFeed && (showsNote || isEditing))
+    }
+
     var body: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                header
-                if draft.isFeed {
-                    kinds([.left, .right, .handFed], height: 88)
-                    if draft.kind?.isHandFed == true { milks }
-                    amount
-                    time
-                    saveButton
-                } else if isEditing {
-                    kinds(Kind.diapers, height: 88)
-                    time
-                    saveButton
-                } else {
-                    time
-                    diaperButtons
+        Blanket(hem: draft.isFeed ? .hemFeed : .hemDiaper, rib: draft.isFeed ? .hemFeedRib : .hemDiaperRib, isTuckedIn: isTuckedIn, isOpen: $isOpen) { dismiss() } header: {
+            header
+        } content: {
+            if draft.isFeed {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        time
+                        noteButton.fixedSize(horizontal: true, vertical: false)
+                    }
+                    VStack(spacing: 8) {
+                        time
+                        noteButton
+                    }
                 }
-                if let problem { Text(problem).font(.callout.bold()).foregroundStyle(.red) }
+            } else {
+                time
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 18)
-            .padding(.bottom, 8)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            if showsNote { note }
+            if draft.isFeed {
+                if !isShort || draft.kind?.isNursing == true {
+                    block("Nursed", .nursed) {
+                        ForEach([Kind.left, .right, .bothSides], id: \.self) { button($0, art: 46, spacing: 9, height: 92) }
+                    }
+                }
+                if !isShort || draft.kind?.isHandFed == true {
+                    block("Hand fed", .handFed) {
+                        ForEach(Kind.milks, id: \.self) { button($0, art: 44, spacing: 6, height: 104) }
+                    }
+                }
+            } else {
+                HStack(spacing: 8) {
+                    ForEach(Kind.diapers, id: \.self) { button($0, art: 46, spacing: 10, height: 128) }
+                }
+                .padding(.top, 4)
+            }
+            if isEditing {
+                HStack(spacing: 10) {
+                    Button("Delete", systemImage: "trash", role: .destructive, action: delete)
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.plain)
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(.red)
+                        .frame(width: 64, height: 64)
+                        .contentShape(.circle)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                    Button("Save") { save() }
+                        .font(.title2.weight(.heavy))
+                        .buttonStyle(draft.isFeed ? Pillow(fill: .feed, lip: .feedLip, ink: .white, height: 68) : Pillow(fill: .diaper, lip: .diaperLip, ink: .onDiaper, height: 68))
+                }
+            }
+            if let problem { Text(problem).font(.callout.bold()).foregroundStyle(.red) }
         }
-        .scrollBounceBehavior(.basedOnSize)
         .fontDesign(.rounded)
         .foregroundStyle(.ink)
-        .presentationDetents([.height(height)])
-        .presentationBackground(.card)
+        .sensoryFeedback(.selection, trigger: draft.kind)
+        .sheet(isPresented: $showsGuide) { FeedingGuide.Sheet() }
+        // A feed asked for by a widget or Siri waits for this one, unless this is it.
+        .onAppear { store.isEntering = true }
+        .onDisappear { store.isEntering = false }
+        .onChange(of: store.wantsFeed, initial: true) { if draft.isFeed, !isEditing { store.wantsFeed = false } }
     }
+
+    /// Changing a feed with its notes open leaves out the other way to feed, or Save would be out of sight.
+    private var isShort: Bool { isEditing && showsNote }
+
+    private var field: Color { draft.isFeed ? .fieldFeed : .fieldDiaper }
 
     private var header: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 4) {
             Text(isEditing ? (draft.isFeed ? "Edit feed" : "Edit diaper") : (draft.isFeed ? "Feed" : "Diaper"))
                 .font(.title.weight(.heavy))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .accessibilityAddTraits(.isHeader)
+            if draft.isFeed {
+                Button("Feeding guide", systemImage: "info.circle") { showsGuide = true }
+                    .labelStyle(.iconOnly)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.feedText)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+            }
             Spacer()
-            if isEditing {
-                Button("Delete", role: .destructive) {
-                    store.delete(draft.id)
-                    dismiss()
-                }
-                .font(.callout.bold())
-                .foregroundStyle(.red)
-                .padding(.horizontal, 16)
-                .frame(minHeight: 44)
-                .background(.well, in: .capsule)
-            }
-            Button("Close", systemImage: "xmark") { dismiss() }
+            Button("Close", systemImage: "xmark") { isOpen = false }
                 .labelStyle(.iconOnly)
-                .font(.callout.bold())
+                .font(.callout.weight(.heavy))
                 .frame(width: 44, height: 44)
-                .background(.well, in: .circle)
-        }
-    }
-
-    private func kinds(_ kinds: [Kind], height: CGFloat) -> some View {
-        HStack(spacing: 8) {
-            ForEach(kinds, id: \.self) { kind in
-                let isOn = draft.kind == kind || (kind == .handFed && draft.kind?.isHandFed == true) || (kind.isNursing && draft.kind == .bothSides)
-                Button { draft.pick(kind, log: store.log) } label: {
-                    VStack(spacing: 4) {
-                        KindIcon(kind: kind, size: 30)
-                        Text(kind.name).font(.body.weight(.heavy))
-                    }
-                }
-                .buttonStyle(Chip(isOn: isOn, onFill: draft.isFeed ? .feed : .diaper, onInk: draft.isFeed ? .white : .onDiaper, height: height, radius: 24))
-                .accessibilityAddTraits(isOn ? .isSelected : [])
-            }
-        }
-        .sensoryFeedback(.selection, trigger: draft.kind)
-    }
-
-    private var milks: some View {
-        HStack(spacing: 8) {
-            ForEach(Kind.milks, id: \.self) { milk in
-                Button(milk.name) { draft.pick(milk, log: store.log) }
-                    .buttonStyle(Chip(isOn: draft.kind == milk))
-                    .accessibilityAddTraits(draft.kind == milk ? .isSelected : [])
-            }
-        }
-        .font(.body.weight(.heavy))
-    }
-
-    @ViewBuilder private var amount: some View {
-        if let kind = draft.kind {
-            let step = kind.step(draft.unit)
-            VStack(spacing: 8) {
-                HStack {
-                    Button { draft.step(up: false) } label: { Image(systemName: "minus") }
-                        .buttonStyle(Chip(height: 52, radius: 20)).frame(width: 64)
-                        .disabled(draft.amount <= step)
-                        .accessibilityLabel("Less")
-                    Text(draft.amount > 0 ? kind.text(draft.amount, in: draft.unit) : "–")
-                        .accessibilityLabel(draft.amount > 0 ? kind.text(draft.amount, in: draft.unit) : "No amount")
-                        .font(.title.weight(.heavy))
-                        .contentTransition(.numericText())
-                        .frame(maxWidth: .infinity)
-                    Button { draft.step(up: true) } label: { Image(systemName: "plus") }
-                        .buttonStyle(Chip(height: 52, radius: 20)).frame(width: 64)
-                        .accessibilityLabel("More")
-                }
-                .font(.title3.bold())
-                .buttonRepeatBehavior(.enabled)
-                HStack(spacing: 6) {
-                    ForEach(kind.quickAmounts(draft.unit), id: \.self) { value in
-                        Button(value.formatted()) { draft.amount = value }
-                            .buttonStyle(Chip(isOn: draft.amount == value))
-                            .accessibilityLabel(kind.text(value, in: draft.unit))
-                    }
-                }
-                .font(.body.weight(.heavy))
-            }
+                .contentShape(.circle)
+                .glassEffect(.regular.interactive(), in: .circle)
         }
     }
 
@@ -208,18 +205,24 @@ struct EntrySheet: View {
         Group {
             if isEditing {
                 DatePicker(selection: Binding { draft.at() } set: { draft.time = $0 }, in: ...max(.now, draft.at())) {
-                    Text("Time").foregroundStyle(.quiet)
+                    // Beside the note there's only room for the date and time themselves.
+                    Text(draft.isFeed ? "" : "Time").foregroundStyle(.quiet).accessibilityLabel("Time")
                 }
             } else {
-                DatePicker(selection: Binding { draft.at() } set: { draft.setClock($0) }, displayedComponents: .hourAndMinute) {
-                    Text(when).foregroundStyle(draft.time == nil || isYesterday ? .ink : .quiet)
+                // Now stays now, however long the sheet is left open.
+                TimelineView(.everyMinute) { _ in
+                    DatePicker(selection: Binding { draft.at() } set: { draft.setClock($0) }, displayedComponents: .hourAndMinute) {
+                        Text(when).foregroundStyle(draft.time == nil || isYesterday ? .ink : .quiet)
+                    }
                 }
             }
         }
         .font(.body.weight(.heavy))
-        .padding(.horizontal, 16)
-        .frame(minHeight: 56)
-        .background(.well, in: .rect(cornerRadius: 20))
+        .lineLimit(1)
+        .padding(.leading, isEditing && draft.isFeed ? 0 : 16)
+        .padding(.trailing, 10)
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .background(field, in: .capsule)
     }
 
     private var isYesterday: Bool { !isEditing && Calendar.current.isDateInYesterday(draft.at()) }
@@ -229,33 +232,129 @@ struct EntrySheet: View {
         return isYesterday ? "Yesterday" : draft.at().ago(from: .now)
     }
 
-    private var saveButton: some View {
-        Button("Save", action: save)
-            .buttonStyle(BigButton(fill: draft.isFeed ? .feed : .diaper, ink: draft.isFeed ? .white : .onDiaper))
+    /// A feed's notes stay out of the way until they're wanted.
+    private var noteButton: some View {
+        Button { withAnimation(.spring(duration: 0.45, bounce: 0.25)) { showsNote.toggle() } } label: {
+            HStack(spacing: 8) {
+                Text("Note").font(.body.weight(.heavy))
+                Image(systemName: draft.note.text == nil ? "pencil" : "checkmark").font(.body.weight(.bold))
+            }
+            .lineLimit(1)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .contentShape(.capsule)
+            .glassEffect(.regular.interactive(), in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(showsNote ? "Hide note" : draft.note.text == nil ? "Add a note" : "Change the note")
     }
 
-    /// A new diaper needs only one more tap: what it was.
-    private var diaperButtons: some View {
-        HStack(spacing: 8) {
-            ForEach(Kind.diapers, id: \.self) { kind in
-                Button {
-                    draft.kind = kind
-                    save()
-                } label: {
-                    VStack(spacing: 6) {
-                        KindIcon(kind: kind, size: 40)
-                        Text(kind.name).font(.title3.weight(.heavy))
-                    }
+    private var note: some View {
+        NoteField(note: $draft.note, choices: NoteDraft.choices(for: isEditing ? draft.kind : nil, isFeed: draft.isFeed, stage: store.log.stage()),
+                  more: draft.kind == nil && !draft.isFeed ? NoteDraft.pee + NoteDraft.poop : [],
+                  fill: field, picked: draft.isFeed ? .feedText : .diaperText, startsWriting: draft.isFeed || !draft.note.words.isEmpty)
+    }
+
+    private func block(_ name: String, _ group: Draft.Group, @ViewBuilder buttons: () -> some View) -> some View {
+        VStack(spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    title(name)
+                    Spacer(minLength: 8)
+                    stepper(name, group)
                 }
-                .buttonStyle(Chip(isOn: true, onFill: .diaper, onInk: .onDiaper, height: 112, radius: 26))
-                .accessibilityHint("Saves")
+                VStack(alignment: .leading, spacing: 4) {
+                    title(name)
+                    stepper(name, group)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.leading, 10)
+            HStack(spacing: 8) { buttons() }
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 10)
+        .padding(.bottom, 12)
+        .background(.blockFeed, in: .rect(cornerRadius: 30, style: .continuous))
+    }
+
+    private func title(_ name: String) -> some View { Text(name).font(.title3.weight(.heavy)).fixedSize().accessibilityAddTraits(.isHeader) }
+
+    private func stepper(_ name: String, _ group: Draft.Group) -> some View {
+        let shown = draft[keyPath: group.amount]
+        let text = shown > 0 ? group.kind.text(shown, in: draft.unit) : "–"
+        let parts = text.split(separator: " ")
+        return HStack(spacing: 0) {
+            round("minus", "Less, \(name.lowercased())") { draft.step(group, up: false) }
+                .disabled(!draft.canGoDown(group))
+            // Farther than a few taps: the amounts that suit the baby's age.
+            Menu {
+                ForEach(store.log.quickAmounts(group.kind, unit: draft.unit), id: \.self) { value in
+                    Button(group.kind.text(value, in: draft.unit)) { draft[keyPath: group.amount] = value }
+                }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(parts[0]).font(.title.weight(.heavy)).contentTransition(.numericText())
+                    if parts.count > 1 { Text(parts[1]).font(.body.weight(.bold)).foregroundStyle(.quiet) }
+                }
+                .foregroundStyle(.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(width: typeSize > .xxLarge ? 130 : 96)
+                .frame(minHeight: 48)
+                .contentShape(.rect)
+            }
+            .accessibilityLabel(name)
+            .accessibilityValue(shown > 0 ? text : "No amount")
+            round("plus", "More, \(name.lowercased())") { draft.step(group, up: true) }
+        }
+        .animation(.snappy(duration: 0.2), value: shown)
+    }
+
+    private func round(_ image: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: image).font(.title3.weight(.heavy)).foregroundStyle(.feedText).frame(width: 48, height: 48).contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .buttonRepeatBehavior(.enabled)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel(label)
+    }
+
+    private func button(_ kind: Kind, art: CGFloat, spacing: CGFloat, height: CGFloat) -> some View {
+        // Filled: what it is, what's likely next, or for a new diaper the most common.
+        let isOn = kind == (draft.kind ?? .pee)
+        return Button {
+            draft.kind = kind
+            if !isEditing { save() }
+        } label: {
+            VStack(spacing: spacing) {
+                KindArt(kind: kind, size: art, isOnFill: isOn)
+                Text(kind == .bothSides ? "Both" : kind.name).font(.title3.weight(.heavy))
             }
         }
+        .buttonStyle(kind.isFeed
+            ? Pillow(fill: isOn ? .feed : .pillow, lip: isOn ? .feedLip : .pillowLip, ink: isOn ? .white : .feedText, height: height)
+            : Pillow(fill: isOn ? .diaper : .pillowDiaper, lip: isOn ? .diaperLip : .pillowDiaperLip, ink: isOn ? .onDiaper : .diaperText, height: height))
+        .accessibilityAddTraits(isEditing && isOn ? .isSelected : [])
+        .accessibilityHint(isEditing ? "" : isOn && kind.isFeed ? "Likely next. Saves" : "Saves")
+    }
+
+    private func delete() {
+        guard !isSaved, isOpen else { return }
+        isSaved = true
+        store.delete(draft.id)
+        isOpen = false
     }
 
     private func save() {
-        guard let entry = draft.entry(by: store.myName) else { return }
-        if isEditing ? store.update(entry, from: draft.original) : store.add(entry) { return dismiss() }
+        // While the sheet goes away, a second tap would log it twice.
+        guard !isSaved, isOpen, let entry = draft.entry(by: store.myName) else { return }
+        if isEditing ? store.update(entry, from: draft.original) : store.add(entry) {
+            isSaved = true
+            isOpen = false
+            return
+        }
         // Still open, so nothing typed is lost. An alert couldn't appear over this sheet.
         problem = store.problem
         store.problem = nil

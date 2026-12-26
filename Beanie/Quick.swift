@@ -62,7 +62,7 @@ struct OpenFeed: AppIntent {
     }
 }
 
-/// The latest entries, without names, left by the app where the widgets can read them.
+/// The latest entries, without names or notes, left by the app where the widgets can read them.
 struct Snapshot: Codable, Equatable {
     static let group = "group.com.merimerimeri.BeanieBaby"
     private static let key = "snapshot"

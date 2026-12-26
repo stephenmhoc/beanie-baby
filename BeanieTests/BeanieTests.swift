@@ -1,3 +1,4 @@
+import CoreData
 import Foundation
 import Observation
 import SwiftUI
@@ -221,26 +222,281 @@ struct NoteTests {
     }
 }
 
+struct FeedTests {
+    private func entry(_ kind: Kind, _ amount: Double, _ hour: Int, _ minute: Int, note: String? = nil) -> LogEntry {
+        LogEntry(kind: kind, amount: amount, at: date(26, hour, minute), by: "Mom", note: note)
+    }
+
+    private func day(_ entries: LogEntry...) -> Day { Log(entries, calendar: calendar).day(date(26, 12), calendar: calendar) }
+
+    @Test func aTopOffIsTheSameFeed() {
+        // Logged as it began, and as it ended.
+        #expect(day(entry(.left, 20, 3, 0), entry(.breastMilk, 1, 3, 25)).feeds == 1)
+        #expect(day(entry(.left, 20, 3, 20), entry(.breastMilk, 1, 3, 25)).feeds == 1)
+        // The other side right after the first, then a little extra.
+        let long = day(entry(.left, 20, 3, 0), entry(.right, 20, 3, 22), entry(.formula, 1, 3, 50))
+        #expect(long.feeds == 1)
+        #expect(long.topOffs.count == 2)
+        #expect(long.feedMarks == [.mixed])
+        // Half an hour on each side, and the syringe after.
+        #expect(day(entry(.bothSides, 60, 3, 0), entry(.breastMilk, 0.1, 4, 5)).feeds == 1)
+        #expect(day(entry(.breastMilk, 2, 3, 0), entry(.formula, 1, 3, 20)).feeds == 1)
+    }
+
+    @Test func feedsApartStayApart() {
+        #expect(day(entry(.left, 15, 3, 0), entry(.breastMilk, 2, 4, 0)).feeds == 2)
+        // Nursing often is still nursing often.
+        #expect(day(entry(.left, 15, 3, 0), entry(.right, 15, 3, 45), entry(.left, 15, 4, 30)).feeds == 3)
+        // Bottles close together don't join up into one that lasts all day.
+        #expect(day(entry(.formula, 1, 3, 0), entry(.formula, 1, 3, 25), entry(.formula, 1, 3, 50), entry(.formula, 1, 4, 15)).feeds == 2)
+        // Logged at the same minute, whichever way they sort: the hand feed is the top-off.
+        for _ in 0..<8 {
+            let (nursed, extra) = (entry(.left, 20, 6, 0), entry(.formula, 0.5, 6, 0))
+            #expect(day(nursed, extra).topOffs == [extra.id])
+        }
+        // Side after side with hardly a break: each time back on the first is a new feed.
+        #expect(day(entry(.left, 20, 6, 0), entry(.right, 20, 6, 30), entry(.left, 20, 7, 0), entry(.right, 20, 7, 30), entry(.left, 20, 8, 0)).feeds == 3)
+        #expect(day(entry(.bothSides, 30, 6, 0), entry(.left, 10, 6, 35)).feeds == 2)
+        #expect(day().feeds == 0)
+    }
+
+    @Test func afterATopOffComesTheOtherSide() {
+        let now = Date.now
+        let nursed = LogEntry(kind: .left, amount: 15, at: now - 7200, by: "Mom"), extra = LogEntry(kind: .formula, amount: 1, at: now - 7200 + 1200, by: "Dad")
+        #expect(Log([nursed, extra]).nextFeed == .right)
+        #expect(Log([extra]).nextFeed == .formula)
+    }
+
+    @Test func theOtherSideAlsoComesNextAcrossMidnight() {
+        let log = Log([LogEntry(kind: .left, amount: 15, at: date(25, 23, 50), by: ""), LogEntry(kind: .formula, amount: 1, at: date(26, 0, 10), by: "")], calendar: calendar)
+        #expect(log.nextFeed == .right)
+        // Each day still counts what was given on it, so its page adds up.
+        #expect(log.days.map(\.feeds) == [1, 1])
+    }
+
+    @Test func aTopOffDoesNotMoveTheAmounts() {
+        let now = Date.now
+        func bottle(_ hoursAgo: Double, _ amount: Double) -> LogEntry { LogEntry(kind: .formula, amount: amount, at: now - hoursAgo * 3600, by: "") }
+        let topOff = [LogEntry(kind: .left, amount: 15, at: now - 1800, by: ""), bottle(0.2, 0.5)]
+        let bottles = [bottle(3, 3), bottle(6, 2.5), bottle(9, 4)]
+        let log = Log(topOff + bottles, born: now - 20 * 86400)
+        #expect(log.lastAmount(.formula) == 3)
+        #expect(log.quickAmounts(.formula, unit: .oz) == [1.5, 2, 2.5, 3, 4])
+        // One small bottle doesn't either.
+        #expect(Log([bottle(1, 1)] + bottles, born: now - 20 * 86400).quickAmounts(.formula, unit: .oz) == [1.5, 2, 2.5, 3, 4])
+        // When every one is a top-off, that's the usual amount.
+        #expect(Log(topOff).lastAmount(.breastMilk) == 0.5)
+    }
+
+    @Test func aBirthdayIsTheSameDateEverywhere() {
+        let zones = ["Pacific/Auckland", "Pacific/Kiritimati", "America/New_York", "Pacific/Pago_Pago", "Asia/Kolkata"].map { TimeZone(identifier: $0)! }
+        for from in zones {
+            var here = Calendar(identifier: .gregorian)
+            here.timeZone = from
+            for hour in [0, 9, 23] {
+                let picked = here.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: hour))!
+                for to in zones {
+                    var there = Calendar(identifier: .gregorian)
+                    there.timeZone = to
+                    let read = Date.noon(of: Date.noon(of: picked, from: from, to: .gmt), from: .gmt, to: to)
+                    #expect(there.dateComponents([.month, .day], from: read) == DateComponents(month: 12, day: 17))
+                }
+            }
+        }
+    }
+
+    @Test func shadesSayWhatItWas() {
+        let day = day(entry(.formula, 2, 1, 0), entry(.left, 15, 4, 0), entry(.pee, 0, 1, 0), entry(.both, 0, 2, 0), entry(.poop, 0, 3, 0), entry(.pee, 0, 4, 0))
+        #expect(day.feedMarks == [.first, .second])
+        #expect(day.diaperMarks == [.first, .first, .mixed, .second])
+        #expect(day.diaperMarks.firstShare == 2.5)
+        #expect(day.diaperMarks.spoken("pee", "poop") == "2 pee, 1 poop, 1 with both")
+        #expect((day.wet, day.dirty) == (3, 2))
+    }
+
+    @Test func sumsUpADay() {
+        let day = day(entry(.left, 20, 1, 0), entry(.breastMilk, 1.5, 1, 25), entry(.bothSides, 45, 5, 0), entry(.formula, 2, 9, 0), entry(.both, 0, 2, 0), entry(.pee, 0, 3, 0))
+        #expect(day.feeds == 3)
+        #expect(day.feedDetails(in: .oz).map(\.text) == ["2 breast, 1h 5m", "2 hand fed, 3.5 oz", "1 with a top-off", "1.5 oz breast milk", "2 oz formula"])
+        #expect(day.feedDetails(in: .ml)[1].text == "2 hand fed, 105 ml")
+        #expect(day.diaperDetails.map(\.text) == ["2 wet", "1 poop"])
+        // It says when it doesn't know everything.
+        #expect(self.day(entry(.left, 0, 1, 0), entry(.right, 10, 5, 0)).feedDetails(in: .oz).map(\.text) == ["2 breast, at least 10 min"])
+        #expect(self.day(entry(.left, 0, 1, 0)).feedDetails(in: .oz).map(\.text) == ["1 breast"])
+        #expect(self.day().feedDetails(in: .oz).isEmpty)
+    }
+
+    @Test func theNightLastsUntilMorning() {
+        let log = Log([LogEntry(kind: .pee, at: date(25, 17), by: ""), LogEntry(kind: .left, amount: 15, at: date(25, 23, 50), by: ""), LogEntry(kind: .pee, at: date(26, 0, 10), by: "")], calendar: calendar)
+        #expect(log.lastNight(date(26, 0, 40), calendar: calendar).map(\.at) == [date(25, 23, 50)])
+        #expect(log.lastNight(date(26, 6, 59), calendar: calendar).count == 1)
+        #expect(log.lastNight(date(26, 7), calendar: calendar).isEmpty)
+        #expect(log.lastNight(date(25, 23, 55), calendar: calendar).isEmpty)
+    }
+}
+
+@MainActor struct AgeTests {
+    private func stage(_ day: Int, _ hour: Int = 1) -> Stage? { Stage(born: date(1, 12), now: date(day, hour), calendar: calendar) }
+
+    @Test func followsTheGuide() {
+        #expect([1, 2, 3, 7, 8, 14, 15, 31].map { stage($0, 23) } == [.firstDay, .secondDay, .firstWeek, .firstWeek, .secondWeek, .secondWeek, .firstMonth, .firstMonth])
+        #expect(Stage(born: date(1, 12), now: date(1, 12) + 31 * 86400, calendar: calendar) == .firstHalfYear)
+        #expect(Stage(born: date(1, 12), now: date(1, 12) + 183 * 86400, calendar: calendar) == .older)
+        #expect(Stage(born: date(2, 12), now: date(1, 12), calendar: calendar) == nil)
+        #expect(Stage.allCases.count == FeedingGuide.ages.count)
+        // What's offered first is what the guide says for that age.
+        for (stage, age) in zip(Stage.allCases, FeedingGuide.ages) {
+            let ounces = stage.usualAmount(.oz), range = age.milliliters.map { $0.lowerBound / 30...$0.upperBound / 30 } ?? age.ounces!
+            #expect(range.contains(ounces), "\(age.name): \(ounces)")
+        }
+    }
+
+    @Test func offersWhatSuitsTheAgeAndTheBaby() {
+        #expect(Stage.secondWeek.quickAmounts(.oz, near: nil) == [1, 1.5, 2, 2.5, 3])
+        #expect(Stage.secondWeek.quickAmounts(.ml, near: 60) == [30, 45, 60, 75, 90])
+        // One who takes less, or more, than most.
+        #expect(Stage.secondWeek.quickAmounts(.ml, near: 15) == [10, 20, 30, 45, 60])
+        #expect(Stage.secondWeek.quickAmounts(.oz, near: 5) == [2, 3, 4, 5, 6])
+        #expect(Stage.firstDay.quickAmounts(.ml, near: 0.5) == [1, 3, 5, 10])
+        #expect(Stage.older.quickAmounts(.oz, near: 12) == [3, 4, 5, 6, 8])
+        for stage in Stage.allCases { for unit in VolumeUnit.allCases { #expect(stage.quickAmounts(unit) == stage.quickAmounts(unit).sorted()) } }
+
+        let now = Date.now
+        #expect(Log().quickAmounts(.formula, unit: .ml) == VolumeUnit.ml.quickAmounts)
+        #expect(Log(born: now - 40 * 86400).quickAmounts(.formula, unit: .oz) == [2, 3, 4, 5, 6])
+        #expect(Log(born: now - 40 * 86400).lastAmount(.formula) == 3)
+        #expect(Log(born: now - 40 * 86400).quickAmounts(.left, unit: .oz) == [5, 10, 15, 20, 30])
+        #expect(Log([LogEntry(kind: .formula, amount: 1, at: now, by: "")], born: now - 40 * 86400).quickAmounts(.formula, unit: .oz) == [1, 1.5, 2, 2.5, 3])
+    }
+
+    @Test func saysHowOld() {
+        #expect(DaySummary.age(born: date(1, 12), on: date(1, 0), calendar: calendar) == "Born this day")
+        #expect(DaySummary.age(born: date(1, 12), on: date(2, 0), calendar: calendar) == "1 day old")
+        #expect(DaySummary.age(born: date(1, 12), on: date(14, 0), calendar: calendar) == "13 days old")
+        #expect(DaySummary.age(born: date(1, 12), on: date(22, 0), calendar: calendar) == "3 weeks old")
+        #expect(DaySummary.age(born: date(1, 12), on: date(1, 0) + 100 * 86400, calendar: calendar) == "3 months old")
+        #expect(DaySummary.age(born: date(5, 12), on: date(1, 0), calendar: calendar) == nil)
+        #expect(DaySummary.age(born: nil, on: date(1, 0), calendar: calendar) == nil)
+    }
+}
+
+struct NoteTextTests {
+    @Test func readsBackWhatItWrote() {
+        for text in ["Tar", "Tar, Runny", "Tar, more than usual, I think", "more than usual, Tar", "Bad latch, Bad latch", "tar"] {
+            #expect(NoteDraft(text).text == text)
+        }
+        #expect(NoteDraft("Tar, Runny, a lot").picked == ["Tar", "Runny"])
+        #expect(NoteDraft("Tar, Runny, a lot").words == "a lot")
+        #expect(NoteDraft().text == nil)
+        var note = NoteDraft()
+        note.toggle("Fussy")
+        note.words = " spit up\ntwice "
+        #expect(note.text == "Fussy, spit up twice")
+        note.toggle("Fussy")
+        note.words = "  "
+        #expect(note.text == nil)
+    }
+
+    @Test func offersWhatFits() {
+        #expect(NoteDraft.choices(for: .left, isFeed: true, stage: nil).contains("Bad latch"))
+        #expect(!NoteDraft.choices(for: .formula, isFeed: true, stage: nil).contains("Bad latch"))
+        #expect(NoteDraft.choices(for: .poop, isFeed: false, stage: .firstDay).first == "Tar")
+        #expect(NoteDraft.choices(for: .poop, isFeed: false, stage: .firstMonth).last == "Tar")
+        #expect(!NoteDraft.choices(for: .pee, isFeed: false, stage: nil).contains("Tar"))
+        // A new diaper isn't pee or poop yet, so each is there, once.
+        let all = NoteDraft.choices(for: nil, isFeed: false, stage: nil)
+        #expect(Set(all).count == all.count && Set(all).isSubset(of: NoteDraft.pee + NoteDraft.poop + ["Tar"]))
+        // Everything offered is recognized when it's read back.
+        for kind in Kind.allCases {
+            for choice in NoteDraft.choices(for: kind, isFeed: kind.isFeed, stage: nil) { #expect(NoteDraft(choice).picked == [choice]) }
+        }
+    }
+
+    @Test func aDraftKeepsItsNote() {
+        let entry = LogEntry(kind: .poop, at: date(26, 1), by: "Dad", note: "Tar, a lot")
+        #expect(Draft(editing: entry, unit: .oz).entry(by: "Mom") == entry)
+    }
+
+    @Test func widgetsStillReadWhatAnOlderVersionLeft() throws {
+        let old = #"{"entries":[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","kind":"pee","amount":0,"at":0,"by":""}]}"#
+        #expect(try JSONDecoder().decode(Snapshot.self, from: Data(old.utf8)).entries.first?.note == nil)
+    }
+}
+
+/// The logs already on people's phones have to open in this version, with everything in them.
+@MainActor struct UpdateTests {
+    @Test func opensALogFromBeforeNotes() throws {
+        let folder = try #require(Bundle(for: Baby.self).url(forResource: "Beanie", withExtension: "momd"))
+        let old = try #require(NSManagedObjectModel(contentsOf: folder.appending(path: "Beanie.mom")))
+        #expect(old.entitiesByName["Entry"]?.attributesByName["note"] == nil)
+        #expect(Store.model.entitiesByName["Entry"]?.attributesByName["note"] != nil)
+        #expect(Store.model.entitiesByName["Baby"]?.attributesByName["born"] != nil)
+        let file = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).sqlite")
+        defer { for end in ["", "-shm", "-wal"] { try? FileManager.default.removeItem(atPath: file.path() + end) } }
+
+        func open(_ model: NSManagedObjectModel) throws -> NSPersistentContainer {
+            let container = NSPersistentContainer(name: "Old", managedObjectModel: model)
+            let description = NSPersistentStoreDescription(url: file)
+            description.setOption(true as NSNumber, forKey: NSPersistentHistoryTrackingKey)
+            description.shouldAddStoreAsynchronously = false
+            container.persistentStoreDescriptions = [description]
+            var failure: Error?
+            container.loadPersistentStores { failure = $1 }
+            if let failure { throw failure }
+            return container
+        }
+        let id = UUID()
+        do {
+            let container = try open(old)
+            let baby = NSEntityDescription.insertNewObject(forEntityName: "Baby", into: container.viewContext)
+            baby.setValue("Olive", forKey: "name")
+            let entry = NSEntityDescription.insertNewObject(forEntityName: "Entry", into: container.viewContext)
+            entry.setValuesForKeys(["id": id, "kind": "formula", "amount": 2.0, "at": date(26, 1), "by": "Dad", "baby": baby])
+            try container.viewContext.save()
+            for store in container.persistentStoreCoordinator.persistentStores { try container.persistentStoreCoordinator.remove(store) }
+        }
+        let container = try open(Store.model)
+        let entry = try #require(try container.viewContext.fetch(NSFetchRequest<NSManagedObject>(entityName: "Entry")).first)
+        #expect(entry.value(forKey: "id") as? UUID == id)
+        #expect(entry.value(forKey: "amount") as? Double == 2)
+        #expect(entry.value(forKey: "note") == nil)
+        #expect((entry.value(forKey: "baby") as? NSManagedObject)?.value(forKey: "name") as? String == "Olive")
+        entry.setValue("Spit up", forKey: "note")
+        try container.viewContext.save()
+    }
+}
+
 struct DraftTests {
     @Test func stepsToRoundAmounts() {
         // 50 ml, logged on a phone that uses millilitres.
         var draft = Draft(editing: LogEntry(kind: .handFed, amount: 50 / 30, at: .now, by: "Dad"), unit: .oz)
-        draft.step(up: true)
+        draft.step(.handFed, up: true)
         #expect(draft.amount == 2)
-        draft.step(up: true)
+        draft.step(.handFed, up: true)
         #expect(draft.amount == 2.5)
-        draft.amount = 50 / 30
-        draft.step(up: false)
+        draft.volume = 50 / 30
+        draft.step(.handFed, up: false)
         #expect(draft.amount == 1.5)
-        for _ in 0..<5 { draft.step(up: false) }
-        #expect(draft.amount == 0.5)
+        // The first days are fractions of an ounce.
+        for _ in 0..<2 { draft.step(.handFed, up: false) }
+        #expect(draft.amount == 0.75)
+        for _ in 0..<5 { draft.step(.handFed, up: false) }
+        #expect(draft.amount == 0.25)
+        for _ in 0..<4 { draft.step(.handFed, up: true) }
+        #expect(draft.amount == 1.5)
 
         // Millilitres go one at a time, there and back.
         var syringe = Draft(editing: LogEntry(kind: .handFed, amount: 5 / 30, at: .now, by: "Dad"), unit: .ml)
-        for _ in 0..<3 { syringe.step(up: true) }
+        for _ in 0..<3 { syringe.step(.handFed, up: true) }
         #expect(syringe.amount == 8)
-        for _ in 0..<9 { syringe.step(up: false) }
+        for _ in 0..<9 { syringe.step(.handFed, up: false) }
         #expect(syringe.amount == 1)
+        // A bottle goes by five.
+        syringe.volume = 28
+        for _ in 0..<4 { syringe.step(.handFed, up: true) }
+        #expect(syringe.amount == 40)
+        for _ in 0..<4 { syringe.step(.handFed, up: false) }
+        #expect(syringe.amount == 28)
     }
 
     @Test func offersAnotherBottleAfterABottle() {
@@ -251,36 +507,27 @@ struct DraftTests {
         #expect(draft.amount == 90)
     }
 
-    @Test func leftAndRightTogetherAreBothSides() {
-        var draft = Draft(editing: LogEntry(kind: .left, amount: 20, at: .now, by: "Mom"), unit: .oz)
-        func tap(_ kind: Kind) -> Kind? {
-            draft.pick(kind, log: Log())
-            return draft.kind
-        }
-        #expect(tap(.left) == .left)
-        #expect(tap(.right) == .bothSides)
-        #expect(tap(.left) == .right)
-        #expect(tap(.right) == .right)
-        #expect(tap(.left) == .bothSides)
-        #expect(tap(.right) == .left)
-        #expect(draft.amount == 20)
-        #expect(tap(.handFed) == .breastMilk)
-        #expect(tap(.right) == .right)
-    }
-
-    @Test func remembersTheMilk() {
+    @Test func eachWayToFeedKeepsItsOwnAmount() {
         let log = Log([LogEntry(kind: .formula, amount: 2.5, at: date(26, 1), by: "Dad"), LogEntry(kind: .left, amount: 12, at: date(26, 3), by: "Mom")])
         var draft = Draft.newFeed(after: log, unit: .oz)
         #expect(draft.kind == .right)
-        draft.pick(.handFed, log: log)
-        #expect(draft.kind == .formula)
+        #expect(draft.minutes == 12 && draft.volume == 2.5)
+        draft.step(.nursed, up: true)
+        draft.step(.handFed, up: true)
+        #expect(draft.entry(by: "Mom")?.amount == 13)
+        draft.kind = .formula
+        #expect(draft.entry(by: "Mom")?.amount == 3)
+        // Editing one kind offers last time's amount for the other.
+        draft = Draft(editing: log.entries[0], unit: .oz, log: log)
+        #expect(draft.amount == 12)
+        draft.kind = .breastMilk
         #expect(draft.amount == 2.5)
-        draft.amount = 3
-        draft.pick(.breastMilk, log: log)
-        draft.pick(.handFed, log: log)
-        #expect(draft.kind == .breastMilk)
-        #expect(draft.amount == 3)
+        draft = Draft(editing: LogEntry(kind: .left, amount: 20, at: .now, by: "Mom"), unit: .oz)
+        draft.kind = .breastMilk
+        #expect(draft.amount == 2)
+    }
 
+    @Test func anEntryKeepsNotSayingWhichMilk() {
         // An entry that never said keeps not saying, until somebody does.
         let old = LogEntry(kind: .handFed, amount: 2, at: date(26, 1), by: "Dad")
         #expect(Draft(editing: old, unit: .oz).entry(by: "Mom") == old)
@@ -308,7 +555,7 @@ struct DraftTests {
     @Test func millilitresAreStoredAsOunces() {
         var draft = Draft(editing: LogEntry(kind: .handFed, amount: 2, at: .now, by: "Mom"), unit: .ml)
         #expect(draft.amount == 60)
-        draft.amount = 70
+        draft.volume = 70
         let saved = draft.entry(by: "Mom")!
         #expect(saved.amountText(in: .ml) == "70 ml")
         #expect(saved.amountText(in: .oz) == "2.3 oz")
@@ -316,14 +563,6 @@ struct DraftTests {
         for unit in VolumeUnit.allCases { #expect(Draft(editing: saved, unit: unit).entry(by: "Mom") == saved) }
         // Nursing stays in minutes.
         #expect(Draft(editing: LogEntry(kind: .left, amount: 15, at: .now, by: "Mom"), unit: .ml).entry(by: "Mom")?.amount == 15)
-    }
-
-    @Test func changingToHandFedUsesOunces() {
-        var draft = Draft(editing: LogEntry(kind: .left, amount: 20, at: .now, by: "Mom"), unit: .oz)
-        draft.pick(.right, log: Log())
-        #expect(draft.amount == 20)
-        draft.pick(.handFed, log: Log())
-        #expect(draft.amount == 2)
     }
 
     @Test func editingKeepsWhoLoggedIt() {
@@ -379,6 +618,39 @@ struct DraftTests {
         #expect(store.log.entries.first?.at == moms.at)
         store.undo()
         #expect(store.log.entries == [dads])
+    }
+
+    @Test func keepsNotesThroughEverything() {
+        let entry = LogEntry(kind: .poop, at: .now - 60, by: "Mom", note: "Tar")
+        store.add(entry)
+        #expect(store.log.entries == [entry])
+        // Dad adds to the note while Mom, who opened it before, fixes the time.
+        var dads = entry, moms = entry
+        dads.note = "Tar, Blowout"
+        store.update(dads, from: entry)
+        moms.at = .now - 1800
+        store.update(moms, from: entry)
+        #expect(store.log.entries.first?.note == "Tar, Blowout")
+        store.delete(entry.id)
+        store.undo()
+        #expect(store.log.entries.first?.note == "Tar, Blowout")
+        dads.note = nil
+        store.update(dads)
+        #expect(store.log.entries.first?.note == nil)
+        store.undo()
+        #expect(store.log.entries.first?.note == "Tar, Blowout")
+    }
+
+    @Test func remembersTheBirthday() {
+        #expect(store.log.stage() == nil)
+        store.setBorn(.now)
+        #expect(store.log.stage() == .firstDay)
+        #expect(Calendar.current.isDateInToday(store.born!))
+        store.setBorn(.now - 9 * 86400)
+        #expect(store.log.stage() == .secondWeek)
+        store.setBorn(nil)
+        #expect(store.born == nil)
+        #expect(store.log.born == nil)
     }
 
     @Test func twoEmptyLogsNeverBothGiveWay() throws {
@@ -512,9 +784,14 @@ struct DraftTests {
     @Test(arguments: [("small", WidgetFamily.systemSmall, 170.0), ("medium", .systemMedium, 364)], [ColorScheme.light, .dark])
     func drawsStats(widget: (name: String, family: WidgetFamily, width: Double), scheme: ColorScheme) throws {
         let noon = Calendar.current.startOfDay(for: .now) + 12 * 3600
-        let log = Log(zip([3, 2, 1, 0], [(2, 1), (9, 6), (12, 8), (5, 3)]).flatMap { back, count in
-            (0..<count.0).map { LogEntry(kind: .left, amount: 15, at: noon - Double(back) * 86400 + Double($0), by: "") }
-                + (0..<count.1).map { LogEntry(kind: .pee, at: noon - Double(back) * 86400 + Double($0), by: "") }
+        let log = Log(zip([3, 2, 1, 0], [(2, 1), (9, 6), (12, 8), (5, 3)]).flatMap { back, count -> [LogEntry] in
+            let start = noon - Double(back) * 86400
+            // An hour apart, or they'd be one feed.
+            let feeds = (0..<count.0).map { index in
+                LogEntry(kind: index % 3 == 2 ? .formula : .left, amount: 15, at: start + Double(index - 6) * 3600, by: "")
+            }
+            let kinds: [Kind] = [.pee, .both, .poop]
+            return feeds + (0..<count.1).map { index in LogEntry(kind: kinds[index % 3], at: start + Double(index), by: "") }
         })
         let renderer = ImageRenderer(content: StatsView(moment: Moment(date: noon, log: log), family: widget.family)
             .padding(16)
@@ -524,5 +801,32 @@ struct DraftTests {
         renderer.scale = 2
         let png = try #require(renderer.uiImage?.pngData())
         Attachment.record(png, named: "stats \(widget.name) \(scheme).png")
+    }
+}
+
+struct EntrySheetTests {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test func aTopOffAtTheSameMinuteIsAboveItsFeed() {
+        for _ in 0..<20 {
+            let nursed = LogEntry(kind: .bothSides, amount: 20, at: now, by: "")
+            let topOff = LogEntry(kind: .breastMilk, amount: 0.5, at: now, by: "")
+            #expect(Log([nursed, topOff]).entries.map(\.kind) == [.breastMilk, .bothSides])
+        }
+    }
+
+    @Test func aNewFeedOffersNotesForEitherWay() {
+        let choices = NoteDraft.choices(for: nil, isFeed: true, stage: nil)
+        #expect(Set(choices) == Set(NoteDraft.nursing + NoteDraft.byHand))
+        #expect(Set(choices).count == choices.count)
+    }
+
+    @Test func minutesAreRememberedAfterABottle() {
+        let log = Log([
+            LogEntry(kind: .formula, amount: 2, at: now, by: ""),
+            LogEntry(kind: .bothSides, amount: 0, at: now - 3 * 3600, by: ""),
+            LogEntry(kind: .bothSides, amount: 30, at: now - 6 * 3600, by: ""),
+        ])
+        #expect(Draft.newFeed(after: log, unit: .oz).minutes == 30)
     }
 }

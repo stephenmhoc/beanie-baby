@@ -10,17 +10,23 @@ struct TodayView: View {
         NavigationStack {
             let log = store.log
             let day = log.since(store.today)
+            let lastNight = log.lastNight(store.today)
             ScrollViewReader { scroll in
                 List {
-                    Section {
-                        if day.entries.isEmpty {
+                    if !day.entries.isEmpty {
+                        Section { rows(day.entries) }
+                    } else if lastNight.isEmpty {
+                        Section {
                             Text("Nothing yet today")
                                 .fontDesign(.rounded)
                                 .foregroundStyle(.quiet)
                                 .frame(maxWidth: .infinity, minHeight: 58)
                                 .listRowBackground(Color.card)
-                        } else {
-                            entries(of: day)
+                        }
+                    }
+                    if !lastNight.isEmpty {
+                        Section { rows(lastNight) } header: {
+                            Text("Last night").font(.subheadline.bold()).fontDesign(.rounded).foregroundStyle(.quiet).textCase(nil)
                         }
                     }
                     if let date = Calendar.current.date(byAdding: .day, value: -1, to: store.today),
@@ -63,14 +69,21 @@ struct TodayView: View {
             .safeAreaBar(edge: .top, spacing: 0) { totals(day, log) }
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         }
-        .sheet(item: $draft) { EntrySheet(draft: $0) }
+        .entrySheet($draft)
         // Two sheets can't change places at once: a feed asked for meanwhile waits until Settings has gone.
         .sheet(isPresented: $showsSettings, onDismiss: openWantedFeed) { SettingsView() }
         .onChange(of: store.wantsFeed, initial: true) {
             if showsSettings, store.wantsFeed { showsSettings = false } else { openWantedFeed() }
         }
+        .onChange(of: store.isEntering) { openWantedFeed() }
         .sensoryFeedback(.success, trigger: store.toast) { $1 != nil }
         .onChange(of: scenePhase) { if scenePhase == .active { store.refreshToday() } }
+        .task(id: store.today) {
+            // Last night goes at seven, also when the app has stayed open.
+            guard let seven = Calendar.current.date(bySettingHour: 7, minute: 0, second: 0, of: store.today), store.today < seven else { return }
+            try? await Task.sleep(for: .seconds(max(1, seven.timeIntervalSinceNow + 1)))
+            if !Task.isCancelled { store.refreshToday() }
+        }
         .task(id: store.toast) {
             guard let toast = store.toast else { return }
             AccessibilityNotification.Announcement(toast.message).post()
@@ -140,8 +153,8 @@ struct TodayView: View {
         .animation(.snappy, value: count)
     }
 
-    private func entries(of day: Day) -> some View {
-        ForEach(day.entries) { entry in
+    private func rows(_ entries: [LogEntry]) -> some View {
+        ForEach(entries) { entry in
             Button { edit(entry) } label: { EntryRow(entry: entry) }
                 .buttonStyle(.plain)
                 .listRowInsets(.init(top: 0, leading: 14, bottom: 0, trailing: 16))
@@ -183,17 +196,17 @@ struct TodayView: View {
         .font(.title2.bold())
     }
 
-    private func edit(_ entry: LogEntry) { open(Draft(editing: entry, unit: store.unit)) }
+    private func edit(_ entry: LogEntry) { open(Draft(editing: entry, unit: store.unit, log: store.log)) }
 
     private func openWantedFeed() {
-        guard store.wantsFeed else { return }
+        guard store.wantsFeed, !store.isEntering else { return }
         store.wantsFeed = false
         open(.newFeed(after: store.log, unit: store.unit))
     }
 
     private func open(_ new: Draft) {
         store.dismissToast()
-        draft = new
+        instantly { draft = new }
     }
 }
 

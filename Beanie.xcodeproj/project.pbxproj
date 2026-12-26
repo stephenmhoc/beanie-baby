@@ -10,16 +10,21 @@
 		10BD3E86AA1119E08D340649 /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 491A2E5A24D5939101CCE6EE /* WelcomeView.swift */; };
 		160208C8E7B7F299326516F9 /* SiriView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0C6E08BE5F5CD6D8BC4226 /* SiriView.swift */; };
 		1DECEC2F999AB44898F34214 /* GlanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFEBF7B3893AA38252E130EB /* GlanceView.swift */; };
+		1FA8341D77AEBB05D5E3FA6E /* Blanket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AFB98C58CCD7420B967FD69 /* Blanket.swift */; };
+		2854E73C1B09CCAD8CE98671 /* Marks.swift in Sources */ = {isa = PBXBuildFile; fileRef = D87FB7ED41B2EFE5C3F22806 /* Marks.swift */; };
 		34796035C84D8746DA993D4C /* BeanieUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE4978FD504C803CE81B325E /* BeanieUITests.swift */; };
 		3A06749F131335EB7F753740 /* FeedingGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DD5CA210293753B9F87D549 /* FeedingGuide.swift */; };
 		3A157801EB5976B413D7A044 /* Shortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEF2C2C4260B35A145CC1397 /* Shortcuts.swift */; };
 		3CB73DEED7952A447ACC4A9D /* Log.swift in Sources */ = {isa = PBXBuildFile; fileRef = 724CF3F0163E8F2862D8533D /* Log.swift */; };
 		43E9A7A4AB9A99AA9A9D7428 /* KindIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 144385FEB89BBC41F59282C5 /* KindIcon.swift */; };
 		4FF8D4CFD4B190C264AA9652 /* ImportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6C0B7C0CA80403506F33EC1 /* ImportView.swift */; };
+		52FCF11CFAC657285EBEBF33 /* Art.swift in Sources */ = {isa = PBXBuildFile; fileRef = 615558646EFAE4C5DB289FC5 /* Art.swift */; };
 		538C4BD42169CC5BD2159B00 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34DF9B540AE6FBEF6EA231C2 /* SettingsView.swift */; };
 		5B62DC8E764A87C3C0A8F097 /* Quick.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53D91C361A5999726787FCF3 /* Quick.swift */; };
 		61B2A223695213C9E2E0E49C /* StatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A12301A55510763A6A95A66 /* StatsView.swift */; };
+		635165A09773782824AA5B23 /* Marks.swift in Sources */ = {isa = PBXBuildFile; fileRef = D87FB7ED41B2EFE5C3F22806 /* Marks.swift */; };
 		6397D5D2A1B960504475DEB0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D0B8A72DBE13ED034602D13C /* Assets.xcassets */; };
+		66AA6E5AEE1DD8DFEAEB4944 /* NoteField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F00BFCE056E81E927EE8AC2 /* NoteField.swift */; };
 		6DC954C7C8BCC126D8953905 /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD7F2F9F2BB95056B375890F /* Store.swift */; };
 		73847A91032ED6A9701472D6 /* EntrySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9871766E543736D64771470F /* EntrySheet.swift */; };
 		76AD9A980BCD21209CB5E5DE /* GlanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFEBF7B3893AA38252E130EB /* GlanceView.swift */; };
@@ -31,6 +36,7 @@
 		A2FFFC9AC11DBA5E60631B52 /* CloudSchema.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DE95BC74EE7EE472149E8F9 /* CloudSchema.swift */; };
 		AB81760C9682E064D0CBBE78 /* BeanieApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F85BCC273A27E563BC623B93 /* BeanieApp.swift */; };
 		AD1A7835C3D95E047840C117 /* Beanie.xcdatamodeld in Sources */ = {isa = PBXBuildFile; fileRef = 8C4022CEA5EB3E3E03BDEEDF /* Beanie.xcdatamodeld */; };
+		B100717F43736770FEEF0240 /* DaySummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30446BC8B90A4BBB5AA5174 /* DaySummary.swift */; };
 		BA85D248084A12AC85E53795 /* BeanieWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 52BB79815C17997DE2D191EA /* BeanieWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		BDDEDED7231235D282CF18BE /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D2212594E6A80F87EE22EE69 /* PrivacyInfo.xcprivacy */; };
 		C21A37D1923D4AB4344CA2B8 /* DaysView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C0D5F32F631A9086D971BD2 /* DaysView.swift */; };
@@ -84,18 +90,22 @@
 /* Begin PBXFileReference section */
 		0933CC59717D0BDCD15A5578 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0E91E41EF7E3CD798DBA85A7 /* BeanieTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = BeanieTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		0F00BFCE056E81E927EE8AC2 /* NoteField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteField.swift; sourceTree = "<group>"; };
 		144385FEB89BBC41F59282C5 /* KindIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KindIcon.swift; sourceTree = "<group>"; };
 		212B29101536D3B7A1B0B3E9 /* Beanie.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = Beanie.xcdatamodel; sourceTree = "<group>"; };
+		2AFB98C58CCD7420B967FD69 /* Blanket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Blanket.swift; sourceTree = "<group>"; };
 		34DF9B540AE6FBEF6EA231C2 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		39326DBE78BB82AE6CF3CF83 /* BeanieWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BeanieWidgets.entitlements; sourceTree = "<group>"; };
 		3A12301A55510763A6A95A66 /* StatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatsView.swift; sourceTree = "<group>"; };
 		3B9EB3B8CA77607C740AE263 /* Parts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Parts.swift; sourceTree = "<group>"; };
 		491A2E5A24D5939101CCE6EE /* WelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeView.swift; sourceTree = "<group>"; };
+		4D03B3BA9279ADBD335B401C /* Beanie 2.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = "Beanie 2.xcdatamodel"; sourceTree = "<group>"; };
 		52BB79815C17997DE2D191EA /* BeanieWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = BeanieWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		53D91C361A5999726787FCF3 /* Quick.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Quick.swift; sourceTree = "<group>"; };
 		5830C5ED02A82D1EACA6E392 /* Sample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sample.swift; sourceTree = "<group>"; };
 		5C0C6E08BE5F5CD6D8BC4226 /* SiriView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiriView.swift; sourceTree = "<group>"; };
 		5D1AB42C0D147D1685191D3B /* BeanieUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = BeanieUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		615558646EFAE4C5DB289FC5 /* Art.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Art.swift; sourceTree = "<group>"; };
 		6DE95BC74EE7EE472149E8F9 /* CloudSchema.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSchema.swift; sourceTree = "<group>"; };
 		724CF3F0163E8F2862D8533D /* Log.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Log.swift; sourceTree = "<group>"; };
 		78ACE4C7EA4C9B971A61F7E8 /* NoteReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteReader.swift; sourceTree = "<group>"; };
@@ -106,12 +116,14 @@
 		9C0D5F32F631A9086D971BD2 /* DaysView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DaysView.swift; sourceTree = "<group>"; };
 		A6C0B7C0CA80403506F33EC1 /* ImportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportView.swift; sourceTree = "<group>"; };
 		AE4978FD504C803CE81B325E /* BeanieUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeanieUITests.swift; sourceTree = "<group>"; };
+		B30446BC8B90A4BBB5AA5174 /* DaySummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DaySummary.swift; sourceTree = "<group>"; };
 		BEF2C2C4260B35A145CC1397 /* Shortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shortcuts.swift; sourceTree = "<group>"; };
 		C27BCE12B525B9540F41CC69 /* BeanieTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeanieTests.swift; sourceTree = "<group>"; };
 		CF1FDD9ABA402F6F7832AF50 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		CFEBF7B3893AA38252E130EB /* GlanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlanceView.swift; sourceTree = "<group>"; };
 		D0B8A72DBE13ED034602D13C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		D2212594E6A80F87EE22EE69 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		D87FB7ED41B2EFE5C3F22806 /* Marks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Marks.swift; sourceTree = "<group>"; };
 		D9D4E2B525934248035F27EB /* Beanie.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Beanie.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DD7F2F9F2BB95056B375890F /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
 		EDACD2922E42910C747150BE /* TodayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayView.swift; sourceTree = "<group>"; };
@@ -141,6 +153,7 @@
 				CF1FDD9ABA402F6F7832AF50 /* Info.plist */,
 				144385FEB89BBC41F59282C5 /* KindIcon.swift */,
 				724CF3F0163E8F2862D8533D /* Log.swift */,
+				D87FB7ED41B2EFE5C3F22806 /* Marks.swift */,
 				78ACE4C7EA4C9B971A61F7E8 /* NoteReader.swift */,
 				0933CC59717D0BDCD15A5578 /* PrivacyInfo.xcprivacy */,
 				53D91C361A5999726787FCF3 /* Quick.swift */,
@@ -157,10 +170,14 @@
 		31679CE4634E0886669CA79C /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				615558646EFAE4C5DB289FC5 /* Art.swift */,
+				2AFB98C58CCD7420B967FD69 /* Blanket.swift */,
+				B30446BC8B90A4BBB5AA5174 /* DaySummary.swift */,
 				9C0D5F32F631A9086D971BD2 /* DaysView.swift */,
 				9871766E543736D64771470F /* EntrySheet.swift */,
 				8DD5CA210293753B9F87D549 /* FeedingGuide.swift */,
 				A6C0B7C0CA80403506F33EC1 /* ImportView.swift */,
+				0F00BFCE056E81E927EE8AC2 /* NoteField.swift */,
 				3B9EB3B8CA77607C740AE263 /* Parts.swift */,
 				34DF9B540AE6FBEF6EA231C2 /* SettingsView.swift */,
 				5C0C6E08BE5F5CD6D8BC4226 /* SiriView.swift */,
@@ -366,6 +383,7 @@
 				1DECEC2F999AB44898F34214 /* GlanceView.swift in Sources */,
 				FAAC6F8E2B8F849684B88A72 /* KindIcon.swift in Sources */,
 				8D95FDEA65FFA4E73989DA98 /* Log.swift in Sources */,
+				635165A09773782824AA5B23 /* Marks.swift in Sources */,
 				DE946781F95AFF155AD97555 /* Quick.swift in Sources */,
 				8F241ECFC792245F68E5812F /* StatsView.swift in Sources */,
 			);
@@ -375,8 +393,11 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				52FCF11CFAC657285EBEBF33 /* Art.swift in Sources */,
 				AD1A7835C3D95E047840C117 /* Beanie.xcdatamodeld in Sources */,
 				AB81760C9682E064D0CBBE78 /* BeanieApp.swift in Sources */,
+				1FA8341D77AEBB05D5E3FA6E /* Blanket.swift in Sources */,
+				B100717F43736770FEEF0240 /* DaySummary.swift in Sources */,
 				C21A37D1923D4AB4344CA2B8 /* DaysView.swift in Sources */,
 				73847A91032ED6A9701472D6 /* EntrySheet.swift in Sources */,
 				3A06749F131335EB7F753740 /* FeedingGuide.swift in Sources */,
@@ -384,6 +405,8 @@
 				4FF8D4CFD4B190C264AA9652 /* ImportView.swift in Sources */,
 				43E9A7A4AB9A99AA9A9D7428 /* KindIcon.swift in Sources */,
 				3CB73DEED7952A447ACC4A9D /* Log.swift in Sources */,
+				2854E73C1B09CCAD8CE98671 /* Marks.swift in Sources */,
+				66AA6E5AEE1DD8DFEAEB4944 /* NoteField.swift in Sources */,
 				D1A10464E10FBB64662B40E3 /* NoteReader.swift in Sources */,
 				90799CEAF618CD317432F8CF /* Parts.swift in Sources */,
 				5B62DC8E764A87C3C0A8F097 /* Quick.swift in Sources */,
@@ -757,9 +780,10 @@
 		8C4022CEA5EB3E3E03BDEEDF /* Beanie.xcdatamodeld */ = {
 			isa = XCVersionGroup;
 			children = (
+				4D03B3BA9279ADBD335B401C /* Beanie 2.xcdatamodel */,
 				212B29101536D3B7A1B0B3E9 /* Beanie.xcdatamodel */,
 			);
-			currentVersion = 212B29101536D3B7A1B0B3E9 /* Beanie.xcdatamodel */;
+			currentVersion = 4D03B3BA9279ADBD335B401C /* Beanie 2.xcdatamodel */;
 			path = Beanie.xcdatamodeld;
 			sourceTree = "<group>";
 			versionGroupType = wrapper.xcdatamodel;
