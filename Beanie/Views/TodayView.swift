@@ -9,13 +9,12 @@ struct TodayView: View {
     var body: some View {
         NavigationStack {
             let log = store.log
-            let day = log.day(store.today)
+            let day = log.since(store.today)
             ScrollViewReader { scroll in
                 List {
-                    // Just after midnight, last night still matters.
-                    if let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: store.today),
-                       case let before = log.day(yesterday), !before.entries.isEmpty {
-                        Section { entries(of: before) } header: { Text("Yesterday").fontDesign(.rounded) }
+                    if let date = Calendar.current.date(byAdding: .day, value: -1, to: store.today),
+                       case let yesterday = log.day(date), !yesterday.entries.isEmpty {
+                        Section { row(for: yesterday) }
                     }
                     Section {
                         if day.entries.isEmpty {
@@ -24,16 +23,19 @@ struct TodayView: View {
                                 .foregroundStyle(.quiet)
                                 .frame(maxWidth: .infinity, minHeight: 58)
                                 .listRowBackground(Color.card)
-                                .id(Self.nothingYet)
                         } else {
                             entries(of: day)
                         }
-                    } header: { Text("Today").fontDesign(.rounded) }
+                    }
                 }
-                // The latest is at the bottom, next to the buttons: start there, and go to whatever was just logged.
-                .onAppear { showLatest(of: day, scroll) }
-                .onChange(of: day.entries.first?.id) { withAnimation { showLatest(of: day, scroll) } }
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                // The latest is at the bottom, next to the buttons: start there, and go to whatever was logged here.
+                // What others log arrives without moving the list under anybody's finger.
+                .onAppear { if let latest = day.entries.first { scroll.scrollTo(latest.id, anchor: .bottom) } }
+                .onChange(of: store.lastAdded) { if let id = store.lastAdded { withAnimation { scroll.scrollTo(id) } } }
             }
+            // Another baby's log starts at its own latest.
+            .id(store.baby?.id)
             .listSectionSpacing(12)
             .contentMargins(.horizontal, 14, for: .scrollContent)
             .contentMargins(.top, 4, for: .scrollContent)
@@ -48,7 +50,10 @@ struct TodayView: View {
                     } else {
                         Text(title)
                             .font(.system(.title, design: .rounded, weight: .heavy))
-                            .fixedSize()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                            // What the buttons beside it leave on the narrowest iPhone.
+                            .frame(width: 215, alignment: .leading)
                             .accessibilityAddTraits(.isHeader)
                     }
                 }
@@ -58,7 +63,7 @@ struct TodayView: View {
                     Button("Settings", systemImage: "gearshape") { showsSettings = true }
                 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) { totals(day, log) }
+            .safeAreaBar(edge: .top, spacing: 0) { totals(day, log) }
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         }
         .sheet(item: $draft) { EntrySheet(draft: $0) }
@@ -73,10 +78,17 @@ struct TodayView: View {
         }
     }
 
-    private static let nothingYet = "nothing yet"
-
-    private func showLatest(of day: Day, _ scroll: ScrollViewProxy) {
-        if let latest = day.entries.first { scroll.scrollTo(latest.id, anchor: .bottom) } else { scroll.scrollTo(Self.nothingYet, anchor: .bottom) }
+    private func row(for day: Day) -> some View {
+        NavigationLink { DayView(date: day.start) } label: {
+            HStack {
+                Text("Yesterday").bold()
+                Spacer()
+                Text("\(day.feeds) \(day.feeds == 1 ? "feed" : "feeds"), \(day.diapers) \(day.diapers == 1 ? "diaper" : "diapers")")
+                    .foregroundStyle(.quiet)
+            }
+            .fontDesign(.rounded)
+        }
+        .listRowBackground(Color.card)
     }
 
     /// Stays put while the entries scroll.
@@ -95,13 +107,12 @@ struct TodayView: View {
         }
         .padding(.horizontal, 22)
         .padding(.bottom, 8)
-        .background(.ground)
     }
 
     /// With the weekday, unless it was today.
-    private func time(of entry: LogEntry) -> String {
-        let time = entry.at.formatted(date: .omitted, time: .shortened)
-        return Calendar.current.isDate(entry.at, inSameDayAs: store.today) ? time : "\(entry.at.formatted(.dateTime.weekday())) \(time)"
+    private func clock(_ date: Date) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        return date >= Calendar.current.startOfDay(for: store.today) ? time : "\(date.formatted(.dateTime.weekday())) \(time)"
     }
 
     private var title: String { store.babyName.isEmpty ? "Today" : "\(store.babyName) today" }
@@ -116,9 +127,23 @@ struct TodayView: View {
                 Text(label).font(.title3.bold())
             }
             if let last {
-                Text("Last \(time(of: last)), \(last.kind.name)")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.quiet)
+                HStack(spacing: 8) {
+                    KindIcon(kind: last.kind, size: 18)
+                        .foregroundStyle(color)
+                        .frame(width: 32, height: 32)
+                        .background(last.kind.isFeed ? .feedTint : .diaperTint, in: .circle)
+                    VStack(alignment: .leading, spacing: 0) {
+                        TimelineView(.everyMinute) { timeline in
+                            let now = max(timeline.date, .now)
+                            Text(last.at.ago(from: now))
+                                .font(.callout.weight(.heavy))
+                                .accessibilityLabel("Last \(last.at.ago(from: now, width: .wide))")
+                        }
+                        Text("\(last.kind.name), \(clock(last.at))")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.quiet)
+                    }
+                }
             }
         }
         // Lists reset the font design, so their content sets it again.
@@ -189,12 +214,15 @@ struct ToastView: View {
         HStack {
             Text(toast.message).font(.callout.bold()).lineLimit(1).minimumScaleFactor(0.8)
             Spacer()
-            Button("Undo") { store.undo() }
-                .font(.callout.bold())
-                .padding(.horizontal, 18)
-                .frame(minHeight: 44)
-                .background(.white.opacity(0.18), in: .capsule)
+            if toast.canUndo {
+                Button("Undo") { store.undo() }
+                    .font(.callout.bold())
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: 44)
+                    .background(.white.opacity(0.18), in: .capsule)
+            }
         }
+        .frame(minHeight: 44)
         .foregroundStyle(.white)
         .padding(.leading, 20)
         .padding(6)

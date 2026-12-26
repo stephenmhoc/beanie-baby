@@ -63,7 +63,10 @@ struct RootView: View {
     var body: some View {
         @Bindable var store = store
         Group {
-            if let joining = store.joining {
+            if store.cannotOpen {
+                ContentUnavailableView("Couldn’t open the log", systemImage: "externaldrive.badge.exclamationmark",
+                                       description: Text("Your entries are still here. Make sure this iPhone has free storage, then close and reopen the app."))
+            } else if let joining = store.joining {
                 WaitingView(message: "Opening \(joining.title)", giveUp: "Not now") { store.stopJoining() }
             } else if store.isCheckingCloud {
                 WaitingView(message: "Looking for your log in iCloud", giveUp: "Start a new log") { store.stopChecking() }

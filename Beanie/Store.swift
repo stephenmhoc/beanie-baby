@@ -2,6 +2,7 @@ import CloudKit
 import CoreData
 import Observation
 import OSLog
+import UIKit
 
 /// The log on this phone, kept in step with everyone who shares it through iCloud.
 /// The parent who starts a log keeps it in their private database; invited people see it in their shared one.
@@ -10,6 +11,7 @@ final class Store {
     struct Toast: Equatable {
         let id = UUID()
         let message: String
+        var canUndo = true
     }
 
     static let cloudContainerID = "iCloud.com.merimerimeri.BeanieBaby"
@@ -24,6 +26,10 @@ final class Store {
     private(set) var toast: Toast?
     /// The invite that was just accepted and whose log is still arriving.
     private(set) var joining: (title: String, zone: CKRecordZone.ID)?
+    /// The entry last logged on this phone.
+    private(set) var lastAdded: UUID?
+    /// The log's file wouldn't open, for example because the phone is full.
+    private(set) var cannotOpen = false
     /// First launch, while iCloud may still be handing back a log from another phone.
     private(set) var isCheckingCloud = false
     /// Goes up whenever anything changed, here or on another phone.
@@ -33,10 +39,10 @@ final class Store {
     private var failedSyncs: Set<String> = []
     var problem: String?
 
-    /// Who this phone logs as.
     var unit: VolumeUnit {
         didSet { defaults.set(unit.rawValue, forKey: "unit") }
     }
+    /// Who this phone logs as.
     var myName: String {
         didSet { defaults.set(myName, forKey: "myName") }
     }
@@ -48,6 +54,9 @@ final class Store {
     @ObservationIgnored private var undoAction: (() -> Void)?
     @ObservationIgnored private var observers: [Task<Void, Never>] = []
     @ObservationIgnored private var willReload = false
+    /// Databases that have handed over what they had since launch.
+    @ObservationIgnored private var imported: Set<String> = []
+    @ObservationIgnored private var knownBabies: Set<UUID> = []
     private var chosenBabyID: UUID?
 
     private var context: NSManagedObjectContext { container.viewContext }
@@ -78,8 +87,12 @@ final class Store {
         }
         // Stores load synchronously, on this thread.
         for description in container.persistentStoreDescriptions { description.shouldAddStoreAsynchronously = false }
-        container.loadPersistentStores { description, error in
-            if let error { fatalError("Couldn’t open the log at \(description.url?.path() ?? "?"): \(error)") }
+        var failure: Error?
+        container.loadPersistentStores { failure = $1 ?? failure }
+        if let failure {
+            Self.logger.fault("Couldn’t open the log: \(failure)")
+            cannotOpen = true
+            return
         }
         let stores = container.persistentStoreCoordinator.persistentStores
         privateStore = stores.first { $0.url?.lastPathComponent == "private.sqlite" } ?? stores.first
@@ -154,10 +167,6 @@ final class Store {
         observers.append(Task { [weak self] in
             for await event in events where event.endDate != nil { self?.finished(event) }
         })
-        observers.append(Task { [weak self] in
-            try? await Task.sleep(for: .seconds(10))
-            self?.stopChecking()
-        })
     }
 
     private func checkAccount() async {
@@ -174,7 +183,9 @@ final class Store {
             Self.logger.error("Sync failed: \(event.error)")
         }
         reload()
-        if event.type == .import, event.storeIdentifier == privateStore?.identifier { stopChecking() }
+        // A log can be ours or shared with us. Until both have answered, starting another could split it in two.
+        if event.type == .import, event.succeeded { imported.insert(event.storeIdentifier) }
+        if [privateStore, sharedStore].allSatisfy({ $0.map { imported.contains($0.identifier) } ?? true }) { stopChecking() }
     }
 
     func stopChecking() { isCheckingCloud = false }
@@ -206,7 +217,34 @@ final class Store {
         baby.id = UUID()
         baby.name = babyName
         baby.createdAt = .now
+        defaults.set(baby.id?.uuidString, forKey: "startedHere")
         if save() { choose(baby) }
+    }
+
+    /// Starting a log just before the real one arrives leaves an empty one behind. Nobody meant to have it.
+    private func dropEmptyStart() {
+        let started = defaults.string(forKey: "startedHere").flatMap(UUID.init)
+        let arrived = babies.first { $0.id != started && !knownBabies.contains($0.id!) }
+        knownBabies = Set(babies.compactMap(\.id))
+        guard let arrived, let empty = babies.first(where: { $0.id == started }), !isShared(empty),
+              (empty.entries?.count ?? 0) == 0, (try? container.fetchShares(matching: [empty.objectID]))?.isEmpty ?? true else { return }
+        choose(arrived)
+        context.delete(empty)
+        save()
+    }
+
+    /// For a second log nobody needs. Ours goes for everyone; one shared with us only leaves this phone's account.
+    func removeLog() async throws {
+        guard let baby, let other = babies.first(where: { $0 != baby }) else { return }
+        choose(other)
+        if isShared(baby) {
+            guard let zone = container.recordID(for: baby.objectID)?.zoneID, let sharedStore else { throw InviteError.noLink }
+            _ = try await container.purgeObjectsAndRecordsInZone(with: zone, in: sharedStore)
+            reload()
+        } else {
+            context.delete(baby)
+            save()
+        }
     }
 
     func choose(_ baby: Baby) {
@@ -219,27 +257,36 @@ final class Store {
 
     // MARK: Entries
 
-    func add(_ entry: LogEntry) {
-        insert(entry)
+    /// False when it couldn't be saved; `problem` says why.
+    @discardableResult func add(_ entry: LogEntry) -> Bool {
+        guard insert(entry) else { return false }
+        lastAdded = entry.id
         show("Saved \(describe(entry))") { [weak self] in self?.erase(entry.id) }
+        return true
     }
 
-    func update(_ entry: LogEntry) {
-        guard let row = row(entry.id), let old = LogEntry(row) else {
+    /// `original` is what the person started from, which may no longer be what's here.
+    @discardableResult func update(_ entry: LogEntry, from original: LogEntry? = nil) -> Bool {
+        let rows = rows(entry.id)
+        guard let old = rows.lazy.compactMap(LogEntry.init).first else {
             // Someone deleted it meanwhile. Saving it again says it should stay.
             return add(entry)
         }
-        write(entry, to: row)
-        save()
-        show("Changed to \(describe(entry))") { [weak self] in
-            guard let self, let row = self.row(old.id) else { return }
-            self.write(old, to: row)
+        let new = old.applying(changesFrom: original ?? old, to: entry)
+        rows.forEach { write(new, to: $0) }
+        guard save() else { return false }
+        show("Changed to \(describe(new))") { [weak self] in
+            guard let self else { return }
+            for row in self.rows(old.id) {
+                if let now = LogEntry(row) { self.write(now.applying(changesFrom: new, to: old), to: row) }
+            }
             self.save()
         }
+        return true
     }
 
     func delete(_ id: UUID) {
-        guard let row = row(id), let old = LogEntry(row) else { return }
+        guard let old = rows(id).lazy.compactMap(LogEntry.init).first else { return }
         erase(id)
         show("Deleted \(describe(old))") { [weak self] in self?.insert(old) }
     }
@@ -265,10 +312,10 @@ final class Store {
         [entry.kind.name, entry.amountText(in: unit)].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
-    private func insert(_ entry: LogEntry) {
+    @discardableResult private func insert(_ entry: LogEntry) -> Bool {
         guard let baby else {
             problem = "That didn’t save, because this log is no longer shared with you."
-            return
+            return false
         }
         let row = Entry(context: context)
         // An entry has to live in the same database as its baby, or it never reaches the others.
@@ -276,27 +323,28 @@ final class Store {
         row.id = entry.id
         row.baby = baby
         write(entry, to: row)
-        save()
+        return save()
     }
 
+    /// Leaves alone what hasn't changed, so it can't overwrite what someone else changed meanwhile.
     private func write(_ entry: LogEntry, to row: Entry) {
-        row.kind = entry.kind.rawValue
-        row.amount = entry.kind.isFeed ? entry.amount : 0
-        row.at = entry.at
-        row.by = entry.by
+        let amount = entry.kind.isFeed ? entry.amount : 0
+        if row.kind != entry.kind.rawValue { row.kind = entry.kind.rawValue }
+        if row.amount != amount { row.amount = amount }
+        if row.at != entry.at { row.at = entry.at }
+        if row.by != entry.by { row.by = entry.by }
     }
 
     private func erase(_ id: UUID) {
-        guard let row = row(id) else { return }
-        context.delete(row)
+        rows(id).forEach(context.delete)
         save()
     }
 
-    private func row(_ id: UUID) -> Entry? {
+    /// Normally one. See `Log.init` for how there can be two.
+    private func rows(_ id: UUID) -> [Entry] {
         let request = Entry.fetchRequest()
         request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
-        request.fetchLimit = 1
-        return try? context.fetch(request).first
+        return (try? context.fetch(request)) ?? []
     }
 
     @discardableResult private func save() -> Bool {
@@ -321,11 +369,15 @@ final class Store {
         changes += 1
         if !babies.isEmpty { stopChecking() }
 
-        if let zone = joining?.zone, let joined = babies.first(where: { $0.id != nil && container.recordID(for: $0.objectID)?.zoneID == zone }) {
+        if let zone = defaults.string(forKey: "joiningZone"),
+           let joined = babies.first(where: { container.recordID(for: $0.objectID)?.zoneID.key == zone }) {
             joining = nil
+            defaults.removeObject(forKey: "joiningZone")
             chosenBabyID = joined.id
             defaults.set(joined.id?.uuidString, forKey: "babyID")
         }
+        dropEmptyStart()
+        greetNewcomers()
 
         babyName = baby?.name ?? ""
         guard let baby else {
@@ -364,6 +416,20 @@ final class Store {
         return try? container.fetchShares(matching: [id])[id]
     }
 
+    /// Says so once when somebody has used their invite.
+    private func greetNewcomers() {
+        guard let baby, !isGuest, let share else { return }
+        let joined = share.participants.filter { $0.role != .owner && $0.acceptanceStatus == .accepted }
+        let key = "joined \(baby.id?.uuidString ?? "")"
+        let known = Set(defaults.stringArray(forKey: key) ?? [])
+        guard Set(joined.map(\.participantID)) != known else { return }
+        defaults.set(joined.map(\.participantID), forKey: key)
+        guard let new = joined.first(where: { !known.contains($0.participantID) }) else { return }
+        let name = new.userIdentity.nameComponents?.formatted(.name(style: .short)) ?? ""
+        undoAction = nil
+        toast = Toast(message: "\(name.isEmpty ? "Someone you invited" : name) joined \(baby.name.flatMap { $0.isEmpty ? nil : "\($0)’s log" } ?? "the log")", canUndo: false)
+    }
+
     func people() -> [Person] {
         let me = share?.currentUserParticipant?.participantID
         return (share?.participants ?? []).map { participant in
@@ -395,16 +461,21 @@ final class Store {
         // A brand new share may not have reached iCloud yet, and one that somebody has just joined
         // may be out of date here. Both sort themselves out within seconds.
         var failure: Error = InviteError.noLink
-        for wait in [0, 1, 3, 5] {
+        for (attempt, wait) in [0, 1, 3, 5].enumerated() {
             try await Task.sleep(for: .seconds(wait))
             let share = if let existing = self.share { existing } else { try await container.share([baby], to: nil).1 }
             let guest = CKShare.Participant.oneTimeURLParticipant()
+            var wasSaved = false
             do {
-                share[CKShare.SystemFieldKey.title] = title
+                // Production refuses fields that haven't been deployed to it. A plain invite beats none.
+                let isPlain = attempt >= 2
+                share[CKShare.SystemFieldKey.title] = isPlain ? nil : title
+                share[CKShare.SystemFieldKey.thumbnailImageData] = isPlain ? nil : UIImage(resource: .invite).pngData()
                 share.publicPermission = .none
                 guest.permission = .readWrite
                 share.addParticipant(guest)
                 let saved = try await container.persistUpdatedShare(share, in: privateStore)
+                wasSaved = true
                 if let url = saved.oneTimeURL(for: guest.participantID) {
                     return Invite(id: guest.participantID, url: url, title: title)
                 }
@@ -414,6 +485,7 @@ final class Store {
             }
             // Don't leave a half-made invite behind.
             share.removeParticipant(guest)
+            if wasSaved { _ = try? await container.persistUpdatedShare(share, in: privateStore) }
         }
         throw failure
     }
@@ -425,24 +497,32 @@ final class Store {
         _ = try await container.persistUpdatedShare(share, in: privateStore)
     }
 
+    /// Only stops waiting: the log still opens once it arrives.
     func stopJoining() { joining = nil }
 
     func accept(_ metadata: CKShare.Metadata) async {
         // Opening your own link changes nothing.
         guard let sharedStore, metadata.participantRole != .owner else { return }
         joining = (metadata.share[CKShare.SystemFieldKey.title] as? String ?? "the log", metadata.share.recordID.zoneID)
+        defaults.set(metadata.share.recordID.zoneID.key, forKey: "joiningZone")
         do {
             _ = try await container.acceptShareInvitations(from: [metadata], into: sharedStore)
             reload()
         } catch {
             Self.logger.error("Accepting an invite failed: \(error)")
             stopJoining()
+            defaults.removeObject(forKey: "joiningZone")
             await checkAccount()
             problem = hasAccount
                 ? "That invite didn’t work. Ask for a new link and try again."
                 : "Sign in to iCloud in Settings, then tap the invite again."
         }
     }
+}
+
+private extension CKRecordZone.ID {
+    /// Survives a relaunch.
+    var key: String { "\(ownerName)/\(zoneName)" }
 }
 
 extension LogEntry {

@@ -39,6 +39,22 @@ struct LogTests {
         #expect(log.lastAmount(.handFed) == 3.5)
     }
 
+    @Test func saysHowLongAgo() {
+        #expect(date(26, 1).ago(from: date(26, 3, 5)) == "2h 5m ago")
+        #expect(date(26, 3, 5).ago(from: date(26, 3, 5) + 40) == "Just now")
+        #expect(date(26, 3, 5).ago(from: date(26, 3)) == "Just now")
+    }
+
+    @Test func countsACopiedEntryOnce() {
+        let entry = LogEntry(kind: .pee, at: date(26, 1), by: "Mom")
+        #expect(Log([entry, entry], calendar: calendar).day(date(26, 1), calendar: calendar).diapers == 1)
+    }
+
+    @Test func todayIncludesAPhoneThatRunsAhead() {
+        let log = Log([LogEntry(kind: .pee, at: date(26, 0, 0) + 10, by: "Dad")], calendar: calendar)
+        #expect(log.since(date(25, 23, 59), calendar: calendar).diapers == 1)
+    }
+
     @Test func namesDays() {
         let day = Day(start: calendar.startOfDay(for: date(25, 12)), entries: [])
         #expect(day.title(today: date(25, 1), calendar: calendar) == "Today")
@@ -49,10 +65,41 @@ struct LogTests {
         #expect(Kind.left.text(15, in: .ml) == "15 min")
         #expect(Kind.handFed.text(2.5, in: .oz) == "2.5 oz")
         #expect(Kind.pee.text(0, in: .oz) == "")
+        // 1 ml, on a phone that shows ounces.
+        #expect(LogEntry(kind: .handFed, amount: Kind.handFed.stored(1, in: .ml), at: .now, by: "").amountText(in: .oz) == "0.03 oz")
+        #expect(Kind.handFed.shown(Log().lastAmount(.handFed, unit: .ml), in: .ml) == 5)
     }
 }
 
 struct DraftTests {
+    @Test func stepsToRoundAmounts() {
+        // 50 ml, logged on a phone that uses millilitres.
+        var draft = Draft(editing: LogEntry(kind: .handFed, amount: 50 / 30, at: .now, by: "Dad"), unit: .oz)
+        draft.step(up: true)
+        #expect(draft.amount == 2)
+        draft.step(up: true)
+        #expect(draft.amount == 2.5)
+        draft.amount = 50 / 30
+        draft.step(up: false)
+        #expect(draft.amount == 1.5)
+        for _ in 0..<5 { draft.step(up: false) }
+        #expect(draft.amount == 0.5)
+
+        // Millilitres go one at a time, there and back.
+        var syringe = Draft(editing: LogEntry(kind: .handFed, amount: 5 / 30, at: .now, by: "Dad"), unit: .ml)
+        for _ in 0..<3 { syringe.step(up: true) }
+        #expect(syringe.amount == 8)
+        for _ in 0..<9 { syringe.step(up: false) }
+        #expect(syringe.amount == 1)
+    }
+
+    @Test func offersAnotherBottleAfterABottle() {
+        let log = Log([LogEntry(kind: .left, amount: 12, at: date(26, 1), by: "Mom"), LogEntry(kind: .handFed, amount: 3, at: date(26, 3), by: "Dad")])
+        let draft = Draft.newFeed(after: log, unit: .ml)
+        #expect(draft.kind == .handFed)
+        #expect(draft.amount == 90)
+    }
+
     @Test func theClockMeansTheLastTimeItSaidThat() {
         let now = date(26, 0, 10) + 20
         var draft = Draft.newDiaper()
@@ -61,11 +108,15 @@ struct DraftTests {
         #expect(draft.at(now) == date(25, 23, 50))
         draft.setClock(date(26, 0, 5), now: now, calendar: calendar)
         #expect(draft.at(now) == date(26, 0, 5))
-        // This minute, and one just ahead, aren't yesterday.
+        // This minute, and one a little ahead, aren't yesterday.
         draft.setClock(date(26, 0, 10), now: now, calendar: calendar)
         #expect(draft.at(now) == date(26, 0, 10))
-        draft.setClock(date(26, 0, 11), now: now, calendar: calendar)
-        #expect(draft.at(now) == now)
+        for ahead in [11, 13, 24] {
+            draft.setClock(date(26, 0, ahead), now: now, calendar: calendar)
+            #expect(draft.time == nil)
+        }
+        draft.setClock(date(26, 0, 40), now: now, calendar: calendar)
+        #expect(draft.at(now) == date(25, 0, 40))
     }
 
     @Test func millilitresAreStoredAsOunces() {
@@ -126,6 +177,50 @@ struct DraftTests {
         store.undo()
         #expect(store.log.entries == [before])
         #expect(store.toast == nil)
+    }
+
+    @Test func editsToDifferentPartsBothSurvive() {
+        let original = LogEntry(kind: .handFed, amount: 2, at: .now - 3600, by: "Mom")
+        store.add(original)
+        var dads = original
+        dads.amount = 3
+        store.update(dads, from: original)
+        // Mom opened it before Dad's change arrived, and only moves the time.
+        var moms = original
+        moms.at = .now - 1800
+        store.update(moms, from: original)
+        #expect(store.log.entries.first?.amount == 3)
+        #expect(store.log.entries.first?.at == moms.at)
+        store.undo()
+        #expect(store.log.entries == [dads])
+    }
+
+    private func arrive(_ name: String) throws {
+        let baby = Baby(context: store.container.viewContext)
+        baby.id = UUID()
+        baby.name = name
+        baby.createdAt = .now - 86400
+        try store.container.viewContext.save()
+        store.refreshToday()
+    }
+
+    @Test func theRealLogReplacesAnEmptyOne() throws {
+        try arrive("Olive")
+        #expect(store.babies.count == 1)
+        #expect(store.babyName == "Olive")
+    }
+
+    @Test func aLogWithEntriesIsKeptUntilRemoved() async throws {
+        store.add(LogEntry(kind: .pee, at: .now, by: "Mom"))
+        try arrive("Olive")
+        #expect(store.babies.count == 2)
+        #expect(store.babyName == "Beanie")
+        try await store.removeLog()
+        #expect(store.babies.count == 1)
+        #expect(store.babyName == "Olive")
+        // The last one can't be removed.
+        try await store.removeLog()
+        #expect(store.babies.count == 1)
     }
 
     @Test func savingAnEntrySomeoneDeletedKeepsIt() {

@@ -22,7 +22,7 @@ enum Kind: String, CaseIterable, Sendable {
     }
 
     /// What entries store: minutes for nursing, ounces for hand feeding.
-    var usualAmount: Double { self == .handFed ? 2 : 15 }
+    func usualAmount(_ unit: VolumeUnit) -> Double { self == .handFed ? stored(unit.usualAmount, in: unit) : 15 }
 
     // What the screens show: minutes, or this phone's choice of ounces or millilitres.
 
@@ -40,7 +40,8 @@ enum Kind: String, CaseIterable, Sendable {
     /// Takes an amount as shown, not as stored.
     func text(_ shown: Double, in unit: VolumeUnit) -> String {
         guard isFeed, shown > 0 else { return "" }
-        return shown.formatted(.number.precision(.fractionLength(0...1))) + (self == .handFed ? " \(unit.rawValue)" : " min")
+        // A few millilitres are hundredths of an ounce, and mustn't read as none.
+        return shown.formatted(.number.precision(.fractionLength(0...(shown < 1 ? 2 : 1)))) + (self == .handFed ? " \(unit.rawValue)" : " min")
     }
 }
 
@@ -51,8 +52,10 @@ enum VolumeUnit: String, CaseIterable, Sendable {
     /// As bottles are marked: 2 oz is 60 ml.
     static let mlPerOunce = 30.0
 
-    var step: Double { self == .oz ? 0.5 : 5 }
-    var quickAmounts: [Double] { self == .oz ? [1, 1.5, 2, 2.5, 3] : [30, 45, 60, 75, 90] }
+    // Millilitres are for the first days' syringes, so they're small and exact.
+    var step: Double { self == .oz ? 0.5 : 1 }
+    var usualAmount: Double { self == .oz ? 2 : 5 }
+    var quickAmounts: [Double] { self == .oz ? [1, 1.5, 2, 2.5, 3] : [1, 3, 5, 10] }
 }
 
 struct LogEntry: Identifiable, Equatable, Sendable {
@@ -63,6 +66,25 @@ struct LogEntry: Identifiable, Equatable, Sendable {
     var by: String
 
     func amountText(in unit: VolumeUnit) -> String { kind.text(kind.shown(amount, in: unit), in: unit) }
+
+    /// This entry with only what differs between two others, so two people's edits to different parts both survive.
+    func applying(changesFrom a: LogEntry, to b: LogEntry) -> LogEntry {
+        var new = self
+        // An amount means nothing without its kind.
+        if a.kind != b.kind || a.amount != b.amount { (new.kind, new.amount) = (b.kind, b.amount) }
+        if a.at != b.at { new.at = b.at }
+        if a.by != b.by { new.by = b.by }
+        return new
+    }
+}
+
+extension Date {
+    /// "2h 5m ago", so nobody has to work it out at 3 AM.
+    func ago(from now: Date, width: Duration.UnitsFormatStyle.UnitWidth = .narrow) -> String {
+        let minutes = Int(now.timeIntervalSince(self) / 60)
+        guard minutes > 0 else { return "Just now" }
+        return Duration.seconds(minutes * 60).formatted(.units(allowed: [.days, .hours, .minutes], width: width, maximumUnitCount: 2)) + " ago"
+    }
 }
 
 struct Day: Identifiable, Equatable, Sendable {
@@ -92,7 +114,9 @@ struct Log: Equatable, Sendable {
     private(set) var days: [Day] = []
 
     init(_ entries: [LogEntry] = [], calendar: Calendar = .current) {
-        self.entries = entries.sorted { $0.at > $1.at }
+        // Deleting on one phone while editing on another can leave two copies of an entry. It still happened once.
+        var seen = Set<UUID>()
+        self.entries = entries.sorted { ($0.at, $0.id.uuidString) > ($1.at, $1.id.uuidString) }.filter { seen.insert($0.id).inserted }
         days = Dictionary(grouping: self.entries) { calendar.startOfDay(for: $0.at) }
             .map { Day(start: $0.key, entries: $0.value) }
             .sorted { $0.start > $1.start }
@@ -103,15 +127,24 @@ struct Log: Equatable, Sendable {
         return days.first { $0.start == start } ?? Day(start: start, entries: [])
     }
 
+    /// Today, with anything from a phone whose clock is already past midnight.
+    func since(_ date: Date, calendar: Calendar = .current) -> Day {
+        let start = calendar.startOfDay(for: date)
+        return Day(start: start, entries: entries.filter { $0.at >= start })
+    }
+
     var lastFeed: LogEntry? { entries.first { $0.kind.isFeed } }
     var lastDiaper: LogEntry? { entries.first { !$0.kind.isFeed } }
 
     /// The side to offer next: the other one from last time.
     var nextSide: Kind { entries.first { $0.kind.isNursing }?.kind == .left ? .right : .left }
 
+    /// What to offer for a new feed: another bottle after a bottle, or the other side.
+    var nextFeed: Kind { lastFeed?.kind == .handFed ? .handFed : nextSide }
+
     /// The amount to offer: the same as last time. Both sides share one duration.
-    func lastAmount(_ kind: Kind) -> Double {
+    func lastAmount(_ kind: Kind, unit: VolumeUnit = .oz) -> Double {
         let last = entries.first { kind.isNursing ? $0.kind.isNursing : $0.kind == kind }
-        return last.flatMap { $0.amount > 0 ? $0.amount : nil } ?? kind.usualAmount
+        return last.flatMap { $0.amount > 0 ? $0.amount : nil } ?? kind.usualAmount(unit)
     }
 }

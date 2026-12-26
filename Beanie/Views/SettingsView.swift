@@ -1,4 +1,5 @@
 import SwiftUI
+import LinkPresentation
 import UIKit
 
 /// Names, and who shares the log.
@@ -9,8 +10,9 @@ struct SettingsView: View {
     @State private var myName = ""
     @State private var people: [Store.Person] = []
     @State private var invite: Store.Invite?
-    /// The invite on offer in the share sheet, until it has been sent.
-    @State private var unsentID: String?
+    @State private var asksToRemove = false
+    /// The baby's name when this opened, so an unedited field can't undo someone else's change.
+    @State private var loadedName = ""
     @State private var isWorking = false
     @State private var problem: String?
 
@@ -48,6 +50,19 @@ struct SettingsView: View {
                 .font(.body.bold())
                 .fontDesign(.rounded)
                 .listRowBackground(Color.card)
+                // Only for a stray second log. The one log people rely on has no such button.
+                if store.babies.count > 1 {
+                    Button("Remove \(store.logTitle)", role: .destructive) { asksToRemove = true }
+                        .fontDesign(.rounded)
+                        .listRowBackground(Color.card)
+                        .confirmationDialog("Remove \(store.logTitle)?", isPresented: $asksToRemove, titleVisibility: .visible) {
+                            Button("Remove", role: .destructive, action: removeLog)
+                        } message: {
+                            Text(store.isGuest
+                                ? "It stays with everyone else. You’d need a new invite to see it again."
+                                : "This deletes all \(store.log.entries.count) of its entries, for everyone it’s shared with. It can’t be undone.")
+                        }
+                }
             }
             .scrollContentBackground(.hidden)
             .background(.ground)
@@ -76,15 +91,15 @@ struct SettingsView: View {
         .foregroundStyle(.ink)
         .onAppear {
             babyName = store.babyName
+            loadedName = store.babyName
             myName = store.myName
         }
         .onDisappear(perform: saveNames)
         .onChange(of: store.changes, initial: true) { people = store.people() }
-        .sheet(item: $invite, onDismiss: withdrawUnsent) { invite in
-            ShareSheet(invite: invite) { wasSent in
-                if wasSent { unsentID = nil }
-                self.invite = nil
-            }
+        // Closing this never withdraws the link: apps don't reliably say whether it was sent, and
+        // withdrawing one that was would lock that person out. Unused ones are listed, to swipe away.
+        .sheet(item: $invite, onDismiss: { people = store.people() }) { invite in
+            ShareSheet(invite: invite) { self.invite = nil }
             .presentationDetents([.medium, .large])
         }
     }
@@ -104,7 +119,10 @@ struct SettingsView: View {
     }
 
     private func saveNames() {
-        store.rename(baby: babyName.trimmed)
+        if babyName.trimmed != loadedName {
+            store.rename(baby: babyName.trimmed)
+            loadedName = babyName.trimmed
+        }
         if !myName.trimmed.isEmpty { store.myName = myName.trimmed }
     }
 
@@ -121,9 +139,7 @@ struct SettingsView: View {
         problem = nil
         Task {
             do {
-                let new = try await store.makeInvite()
-                unsentID = new.id
-                invite = new
+                invite = try await store.makeInvite()
             } catch {
                 problem = Self.explain(error)
             }
@@ -131,18 +147,19 @@ struct SettingsView: View {
         }
     }
 
-    /// A link nobody was sent shouldn't stay open, however the share sheet was closed.
-    private func withdrawUnsent() {
-        guard let id = unsentID else { return people = store.people() }
-        unsentID = nil
-        Task {
-            try? await store.remove(id)
-            people = store.people()
-        }
-    }
-
     private static func explain(_ error: Error) -> String {
         (error as? Store.InviteError)?.errorDescription ?? "iCloud didn’t answer. Check your connection and try again."
+    }
+
+    private func removeLog() {
+        // Whatever is in the field belongs to the log that's going.
+        babyName = loadedName
+        Task {
+            do {
+                try await store.removeLog()
+                dismiss()
+            } catch { problem = Self.explain(error) }
+        }
     }
 
     private func remove(_ person: Store.Person) {
@@ -157,16 +174,40 @@ struct SettingsView: View {
 
 private struct ShareSheet: UIViewControllerRepresentable {
     let invite: Store.Invite
-    let onFinish: @MainActor @Sendable (_ wasSent: Bool) -> Void
+    let onFinish: @MainActor @Sendable () -> Void
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        let sheet = UIActivityViewController(activityItems: [invite.url], applicationActivities: nil)
+        let sheet = UIActivityViewController(activityItems: [InviteCard(invite: invite)], applicationActivities: nil)
         // Whichever app was picked may answer on any thread.
-        sheet.completionWithItemsHandler = { @Sendable [onFinish] _, completed, _, _ in
-            Task { @MainActor in onFinish(completed) }
+        sheet.completionWithItemsHandler = { @Sendable [onFinish] _, _, _, _ in
+            Task { @MainActor in onFinish() }
         }
         return sheet
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+/// The link with a face: what the share sheet and Messages show instead of a bare address.
+private final class InviteCard: NSObject, UIActivityItemSource {
+    let invite: Store.Invite
+
+    init(invite: Store.Invite) { self.invite = invite }
+
+    func activityViewControllerPlaceholderItem(_ controller: UIActivityViewController) -> Any { invite.url }
+
+    func activityViewController(_ controller: UIActivityViewController, itemForActivityType type: UIActivity.ActivityType?) -> Any? { invite.url }
+
+    func activityViewController(_ controller: UIActivityViewController, subjectForActivityType type: UIActivity.ActivityType?) -> String { "Join \(invite.title)" }
+
+    func activityViewControllerLinkMetadata(_ controller: UIActivityViewController) -> LPLinkMetadata? {
+        let card = LPLinkMetadata()
+        card.originalURL = invite.url
+        card.url = invite.url
+        card.title = "Join \(invite.title)"
+        let picture = UIImage(resource: .invite)
+        card.iconProvider = NSItemProvider(object: picture)
+        card.imageProvider = NSItemProvider(object: picture)
+        return card
+    }
 }

@@ -14,6 +14,7 @@ import Testing
 
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
         let description = NSPersistentStoreDescription(url: folder.appending(path: "schema.sqlite"))
         description.cloudKitContainerOptions = NSPersistentCloudKitContainerOptions(containerIdentifier: Store.cloudContainerID)
         description.setOption(true as NSNumber, forKey: NSPersistentHistoryTrackingKey)
@@ -40,15 +41,26 @@ import Testing
         try container.viewContext.save()
 
         let share = try await container.share([baby], to: nil).1
+        // Whatever happens next, take the made-up log away again.
+        let outcome: Result<Void, Error>
+        do { outcome = .success(try await invite(to: share, in: container)) } catch { outcome = .failure(error) }
+        let store = try #require(container.persistentStoreCoordinator.persistentStores.first)
+        _ = try await container.purgeObjectsAndRecordsInZone(with: share.recordID.zoneID, in: store)
+        print("SCHEMA PASS cleaned up")
+        try outcome.get()
+    }
+
+    private func invite(to share: CKShare, in container: NSPersistentCloudKitContainer) async throws {
         let guest = CKShare.Participant.oneTimeURLParticipant()
         guest.permission = .readWrite
+        // Every field `Store.makeInvite` sets has to be here, or Production refuses it.
+        share[CKShare.SystemFieldKey.title] = "Schema"
+        share[CKShare.SystemFieldKey.thumbnailImageData] = Data([0])
+        share.publicPermission = .none
         share.addParticipant(guest)
         let store = try #require(container.persistentStoreCoordinator.persistentStores.first)
         let saved = try await container.persistUpdatedShare(share, in: store)
         #expect(saved.oneTimeURL(for: guest.participantID) != nil)
         print("SCHEMA PASS sharing, one-time link made:", saved.oneTimeURL(for: guest.participantID) != nil)
-
-        _ = try await container.purgeObjectsAndRecordsInZone(with: share.recordID.zoneID, in: store)
-        print("SCHEMA PASS cleaned up")
     }
 }

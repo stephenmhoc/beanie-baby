@@ -9,6 +9,7 @@ struct WelcomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
+                Image(.mascot).resizable().scaledToFit().frame(height: 120).accessibilityHidden(true)
                 Text("Who’s logging?").font(.largeTitle.weight(.heavy))
                 MyNameField(name: $myName)
                 NameField(title: "Baby’s name, now or later", text: $babyName)
@@ -16,7 +17,6 @@ struct WelcomeView: View {
                     .font(.callout.weight(.medium)).foregroundStyle(.quiet)
             }
             .padding(24)
-            .padding(.top, 40)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(.ground)
@@ -36,17 +36,23 @@ struct WelcomeView: View {
 struct NameView: View {
     @Environment(Store.self) private var store
     @State private var name = ""
+    @State private var hasArrived = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
+                Image(.mascot).resizable().scaledToFit().frame(height: 160).accessibilityHidden(true)
+                    .scaleEffect(hasArrived ? 1 : 0.6)
+                    .animation(.bouncy, value: hasArrived)
                 Text("You’re in \(store.logTitle)").font(.system(size: 42, weight: .heavy, design: .rounded))
                 MyNameField(name: $name)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(24)
-            .padding(.top, 80)
+            .padding(.top, 20)
         }
+        .onAppear { hasArrived = true }
+        .sensoryFeedback(.success, trigger: hasArrived)
         .background(.ground)
         .safeAreaInset(edge: .bottom) {
             Button("Start logging") { store.myName = name.trimmed }

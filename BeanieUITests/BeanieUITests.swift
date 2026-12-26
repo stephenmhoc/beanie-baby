@@ -63,6 +63,16 @@ final class BeanieUITests: XCTestCase {
         capture("7 settings")
     }
 
+    func testOpensAtTheLatestEntry() {
+        let app = launch("-busy")
+        // The latest feed in the sample is a left; the very latest entry is a pee.
+        let pees = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Pee'"))
+        XCTAssert(pees.firstMatch.waitForExistence(timeout: 10))
+        XCTAssert(pees.element(boundBy: pees.count - 1).isHittable)
+        capture("12 busy")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hand fed, 2 oz'")).firstMatch.isHittable)
+    }
+
     func testFirstLaunch() {
         let app = launch("-empty")
         XCTAssert(app.buttons["Dad"].waitForExistence(timeout: 10))
@@ -78,9 +88,9 @@ final class BeanieUITests: XCTestCase {
         let name = app.textFields["Baby’s name"]
         XCTAssert(name.waitForExistence(timeout: 5))
         name.tap()
-        name.typeText("Olive\n")
+        name.typeText("Alexandria\n")
         app.buttons["Done"].firstMatch.tap()
-        XCTAssert(app.staticTexts["Olive today"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts["Alexandria today"].waitForExistence(timeout: 5))
         capture("9 named")
 
         // Millilitres instead of ounces.
@@ -91,10 +101,10 @@ final class BeanieUITests: XCTestCase {
         app.buttons["Feed"].tap()
         XCTAssert(app.buttons["Hand fed"].waitForExistence(timeout: 5))
         app.buttons["Hand fed"].tap()
-        app.buttons["90 ml"].tap()
+        app.buttons["10 ml"].tap()
         capture("10 ml")
         app.buttons["Save"].tap()
-        XCTAssert(app.staticTexts["Saved Hand fed, 90 ml"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts["Saved Hand fed, 10 ml"].waitForExistence(timeout: 5))
         capture("11 first entry")
     }
 }

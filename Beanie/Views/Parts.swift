@@ -32,7 +32,9 @@ struct BigButton: ButtonStyle {
             .foregroundStyle(ink)
             .frame(maxWidth: .infinity, minHeight: 72)
             .background(fill, in: .rect(cornerRadius: 26))
-            .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.4)
+            .opacity(isEnabled ? 1 : 0.4)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.snappy(duration: 0.15), value: configuration.isPressed)
     }
 }
 
@@ -53,7 +55,9 @@ struct Chip: ButtonStyle {
             .foregroundStyle(isOn ? onInk : .ink)
             .frame(maxWidth: .infinity, minHeight: height)
             .background(isOn ? onFill : offFill, in: .rect(cornerRadius: radius))
-            .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.35)
+            .opacity(isEnabled ? 1 : 0.35)
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(.snappy(duration: 0.15), value: configuration.isPressed)
             .contentShape(.rect)
     }
 }

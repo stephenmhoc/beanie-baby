@@ -16,6 +16,15 @@ extension Store {
             (.handFed, 2.5, 12, "Dad"), (.pee, 0, 12.3, "Dad"), (.right, 15, 14.8, "Mom"), (.pee, 0, 17, "Mom"),
             (.left, 10, 17.5, "Mom"), (.both, 0, 20, "Dad"), (.right, 15, 20.5, "Mom"), (.handFed, 2, 22.8, "Dad"),
         ]
+        if ProcessInfo.processInfo.arguments.contains("-busy") {
+            // More than a screenful, all today, whatever time it is.
+            let midnight = Calendar.current.startOfDay(for: .now)
+            for (index, (kind, amount, _, who)) in day.reversed().enumerated() {
+                store.add(LogEntry(kind: kind, amount: amount, at: midnight + Date.now.timeIntervalSince(midnight) * Double(index) / Double(day.count), by: who))
+            }
+            store.dismissToast()
+            return store
+        }
         for back in 0..<7 {
             for (index, (kind, amount, hours, who)) in day.enumerated() where (index + back) % 8 != 7 {
                 store.add(LogEntry(kind: kind, amount: amount, at: .now - (Double(back) * 24 + hours) * 3600, by: who))

@@ -13,26 +13,38 @@ struct Draft: Identifiable, Equatable {
     var time: Date?
 
     static func newFeed(after log: Log, unit: VolumeUnit) -> Draft {
-        let side = log.nextSide
-        return Draft(id: UUID(), isFeed: true, original: nil, unit: unit, kind: side, amount: log.lastAmount(side))
+        let kind = log.nextFeed
+        return Draft(id: UUID(), isFeed: true, original: nil, unit: unit, kind: kind, amount: kind.shown(log.lastAmount(kind, unit: unit), in: unit))
     }
 
     static func newDiaper() -> Draft {
         Draft(id: UUID(), isFeed: false, original: nil, unit: .oz, amount: 0)
     }
 
-    func at(_ now: Date = .now) -> Date { min(time ?? now, now) }
+    func at(_ now: Date = .now) -> Date {
+        // An untouched time stays exactly as it was, even from a phone whose clock runs ahead.
+        if let time, time == original?.at { return time }
+        return min(time ?? now, now)
+    }
 
     /// Takes only the hour and minute, and means the last time the clock said that: at 12:10 AM, 11:50 PM was yesterday.
     mutating func setClock(_ picked: Date, now: Date = .now, calendar: Calendar = .current) {
         let clock = calendar.dateComponents([.hour, .minute], from: picked)
-        // Up to a minute ahead still counts as now.
-        time = calendar.nextDate(after: now + 60, matching: clock, matchingPolicy: .nextTime, direction: .backward).map { min($0, now) }
+        // A little ahead is a slip of the wheel or another clock, and means now, not yesterday.
+        let last = calendar.nextDate(after: now + 15 * 60 + 1, matching: clock, matchingPolicy: .nextTime, direction: .backward)
+        time = last.flatMap { $0 > now ? nil : $0 }
+    }
+
+    /// To the next round amount, even from one logged in the other unit.
+    mutating func step(up: Bool) {
+        guard let step = kind?.step(unit) else { return }
+        let steps = amount / step
+        amount = max(step, (up ? (steps + 0.01).rounded(.down) + 1 : (steps - 0.01).rounded(.up) - 1) * step)
     }
 
     mutating func pick(_ new: Kind, log: Log) {
         // Minutes and ounces don't convert, so changing between them starts from last time.
-        if let kind, kind.isNursing != new.isNursing { amount = new.shown(log.lastAmount(new), in: unit) }
+        if let kind, kind.isNursing != new.isNursing { amount = new.shown(log.lastAmount(new, unit: unit), in: unit) }
         kind = new
     }
 
@@ -55,6 +67,7 @@ struct EntrySheet: View {
     @State var draft: Draft
     /// Close to the final height, so the sheet doesn't jump once it has been measured.
     @State private var height: CGFloat
+    @State private var problem: String?
 
     init(draft: Draft) {
         _draft = State(initialValue: draft)
@@ -80,6 +93,7 @@ struct EntrySheet: View {
                     time
                     diaperButtons
                 }
+                if let problem { Text(problem).font(.callout.bold()).foregroundStyle(.red) }
             }
             .padding(.horizontal, 20)
             .padding(.top, 18)
@@ -140,7 +154,7 @@ struct EntrySheet: View {
             let step = kind.step(draft.unit)
             VStack(spacing: 8) {
                 HStack {
-                    Button { draft.amount = max(step, draft.amount - step) } label: { Image(systemName: "minus") }
+                    Button { draft.step(up: false) } label: { Image(systemName: "minus") }
                         .buttonStyle(Chip(height: 52, radius: 20)).frame(width: 64)
                         .disabled(draft.amount <= step)
                         .accessibilityLabel("Less")
@@ -148,7 +162,7 @@ struct EntrySheet: View {
                         .font(.title.weight(.heavy))
                         .contentTransition(.numericText())
                         .frame(maxWidth: .infinity)
-                    Button { draft.amount += step } label: { Image(systemName: "plus") }
+                    Button { draft.step(up: true) } label: { Image(systemName: "plus") }
                         .buttonStyle(Chip(height: 52, radius: 20)).frame(width: 64)
                         .accessibilityLabel("More")
                 }
@@ -168,27 +182,28 @@ struct EntrySheet: View {
 
     /// One control: it says now until the time is tapped and changed.
     private var time: some View {
-        HStack {
-            Text(ago).foregroundStyle(draft.time == nil ? .ink : .quiet)
-            Spacer()
+        Group {
             if isEditing {
-                DatePicker("Time", selection: Binding { draft.at() } set: { draft.time = $0 }, in: ...Date.now)
+                DatePicker(selection: Binding { draft.at() } set: { draft.time = $0 }, in: ...max(.now, draft.at())) {
+                    Text("Time").foregroundStyle(.quiet)
+                }
             } else {
-                DatePicker("Time", selection: Binding { draft.at() } set: { draft.setClock($0) }, displayedComponents: .hourAndMinute)
+                DatePicker(selection: Binding { draft.at() } set: { draft.setClock($0) }, displayedComponents: .hourAndMinute) {
+                    Text(when).foregroundStyle(draft.time == nil || isYesterday ? .ink : .quiet)
+                }
             }
         }
-        .labelsHidden()
         .font(.body.weight(.heavy))
         .padding(.horizontal, 16)
         .frame(minHeight: 56)
         .background(.well, in: .rect(cornerRadius: 20))
     }
 
-    private var ago: String {
-        if isEditing { return "Time" }
-        let minutes = Int(Date.now.timeIntervalSince(draft.at()) / 60)
-        guard minutes > 0 else { return "Now" }
-        return Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)) + " ago"
+    private var isYesterday: Bool { !isEditing && Calendar.current.isDateInYesterday(draft.at()) }
+
+    private var when: String {
+        if draft.time == nil { return "Now" }
+        return isYesterday ? "Yesterday" : draft.at().ago(from: .now)
     }
 
     private var saveButton: some View {
@@ -217,7 +232,9 @@ struct EntrySheet: View {
 
     private func save() {
         guard let entry = draft.entry(by: store.myName) else { return }
-        if isEditing { store.update(entry) } else { store.add(entry) }
-        dismiss()
+        if isEditing ? store.update(entry, from: draft.original) : store.add(entry) { return dismiss() }
+        // Still open, so nothing typed is lost. An alert couldn't appear over this sheet.
+        problem = store.problem
+        store.problem = nil
     }
 }
