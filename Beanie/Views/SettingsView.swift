@@ -13,6 +13,7 @@ struct SettingsView: View {
     @State private var asksToRemove = false
     /// The baby's name when this opened, so an unedited field can't undo someone else's change.
     @State private var loadedName = ""
+    @State private var loadedMyName = ""
     @State private var born: Date?
     @State private var loadedBorn: Date?
     @State private var isWorking = false
@@ -63,6 +64,20 @@ struct SettingsView: View {
                         .fontDesign(.rounded)
                 } footer: {
                     if store.born == nil, born == nil { Text("Add when your baby was born, and the guide and the amounts you’re offered follow your baby’s age.").fontWeight(.medium) }
+                }
+                .listRowBackground(Color.card)
+                Section {
+                    LabeledContent("Appearance") {
+                        Picker("Appearance", selection: $store.look) {
+                            ForEach(Look.allCases, id: \.self) { Text($0.name) }
+                        }
+                        .pickerStyle(.segmented)
+                        .fixedSize()
+                    }
+                    .font(.body.bold())
+                    .fontDesign(.rounded)
+                } footer: {
+                    Text("Simple leaves the baby, the knitting and the puffy buttons out of Feed and Diaper. It only changes things for you.").fontWeight(.medium)
                 }
                 .listRowBackground(Color.card)
                 Section {
@@ -143,6 +158,7 @@ struct SettingsView: View {
             born = store.born
             loadedBorn = store.born
             myName = store.myName
+            loadedMyName = store.myName
         }
         .onDisappear(perform: saveNames)
         .onChange(of: store.lastSynced) { if store.syncWarning == nil, !store.isSending { syncProblem = nil } }
@@ -197,7 +213,10 @@ struct SettingsView: View {
             store.rename(baby: babyName.trimmed)
             loadedName = babyName.trimmed
         }
-        if !myName.trimmed.isEmpty { store.myName = myName.trimmed }
+        if !myName.trimmed.isEmpty, myName.trimmed != loadedMyName {
+            store.myName = myName.trimmed
+            loadedMyName = myName.trimmed
+        }
     }
 
     private var footnote: String {
@@ -226,8 +245,8 @@ struct SettingsView: View {
         Task {
             if await !store.syncNow() {
                 syncProblem = store.syncWarning ?? (store.isSending
-                    ? "Saved on this phone, but not everything has reached iCloud yet. It keeps trying by itself."
-                    : "iCloud hasn’t answered yet. Everything is saved on this phone and keeps trying by itself.")
+                    ? "Saved on this \(Store.device), but not everything has reached iCloud yet. It keeps trying by itself."
+                    : "iCloud hasn’t answered yet. Everything is saved on this \(Store.device) and keeps trying by itself.")
             }
         }
     }

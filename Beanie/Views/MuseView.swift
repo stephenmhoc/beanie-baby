@@ -27,7 +27,7 @@ struct MuseView: View {
                 }
                 .sensoryFeedback(.success, trigger: isCopied) { $1 }
             }
-            section("2. Keep it up to date", footer: "A few seconds after you open Muse, it has the log, with what others logged. Each phone needs its own. If nothing changed, that’s at most once an hour.") {
+            section("2. Keep it up to date", footer: "A few seconds after you open Muse, it has the log, with what others logged. Each device needs its own. If nothing changed, that’s at most once an hour.") {
                 newShortcut
                 step(1, "Add “Get what’s new in the log”, from Beanie Baby.")
                 step(2, "Add “If”, and make it: Log update, has any value.")

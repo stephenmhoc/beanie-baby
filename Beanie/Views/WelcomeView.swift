@@ -17,9 +17,12 @@ struct WelcomeView: View {
                     .font(.callout.weight(.medium)).foregroundStyle(.quiet)
             }
             .padding(24)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(.ground)
+        .onChange(of: store.myName, initial: true) { if myName.isEmpty { myName = store.myName } }
         .safeAreaInset(edge: .bottom) {
             Button("Start logging") {
                 store.myName = myName.trimmed
@@ -28,6 +31,7 @@ struct WelcomeView: View {
             .buttonStyle(BigButton())
             .disabled(myName.trimmed.isEmpty)
             .padding(16)
+            .frame(maxWidth: 560)
         }
     }
 }
@@ -50,6 +54,8 @@ struct NameView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(24)
             .padding(.top, 20)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
         }
         .onAppear { hasArrived = true }
         .sensoryFeedback(.success, trigger: hasArrived)
@@ -59,6 +65,7 @@ struct NameView: View {
                 .buttonStyle(BigButton())
                 .disabled(name.trimmed.isEmpty)
                 .padding(16)
+                .frame(maxWidth: 560)
         }
     }
 }

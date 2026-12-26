@@ -60,6 +60,16 @@ enum Kind: String, CaseIterable, Codable, Sendable {
     }
 }
 
+/// How much there is to look at on the entry sheets and a day's page.
+enum Look: String, CaseIterable, Sendable {
+    /// The baby under a knitted blanket, and soft buttons.
+    case cozy
+    /// The same, without the decoration.
+    case simple
+
+    var name: String { self == .cozy ? "Cozy" : "Simple" }
+}
+
 /// How this phone shows hand feeds. Entries always store ounces, so each parent can choose their own.
 enum VolumeUnit: String, CaseIterable, Sendable {
     case oz, ml

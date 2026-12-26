@@ -70,17 +70,19 @@ struct RootView: View {
         Group {
             if store.cannotOpen {
                 ContentUnavailableView("Couldn’t open the log", systemImage: "externaldrive.badge.exclamationmark",
-                                       description: Text("Your entries are still here. Make sure this iPhone has free storage, then close and reopen the app."))
+                                       description: Text("Your entries are still here. Make sure this \(Store.device) has free storage, then close and reopen the app."))
             } else if let joining = store.joining {
                 WaitingView(message: "Opening \(joining.title)", giveUp: "Not now") { store.stopJoining() }
             } else if store.isCheckingCloud {
                 WaitingView(message: "Looking for your log in iCloud", giveUp: "Start a new log") { store.stopChecking() }
             } else if store.baby == nil {
                 WelcomeView()
+            } else if store.myName.isEmpty, store.isAskingAccount {
+                WaitingView(message: "Opening \(store.logTitle)", giveUp: "Enter my name") { store.isAskingAccount = false }
             } else if store.myName.isEmpty {
                 NameView()
             } else {
-                TodayView()
+                HomeView()
             }
         }
         .fontDesign(.rounded)

@@ -7,7 +7,7 @@ struct DaysView: View {
         List {
             Section {
                 ForEach(store.log.days) { day in
-                    NavigationLink { DayView(date: day.start) } label: { DayRow(day: day, today: store.today) }
+                    NavigationLink(value: Page.day(day.start)) { DayRow(day: day, today: store.today) }
                         .listRowBackground(Color.card)
                 }
             } header: {
@@ -17,6 +17,7 @@ struct DaysView: View {
         .overlay {
             if store.log.days.isEmpty { ContentUnavailableView("No days yet", systemImage: "calendar") }
         }
+        .readable()
         .scrollContentBackground(.hidden)
         .background(.ground)
         .navigationTitle("Days")
@@ -60,8 +61,8 @@ private struct DayRow: View {
 
 struct DayView: View {
     @Environment(Store.self) private var store
+    @Environment(\.isBesideToday) private var isBesideToday
     let date: Date
-    @State private var draft: Draft?
     @State private var isScrolled = false
 
     var body: some View {
@@ -77,7 +78,7 @@ struct DayView: View {
             Section {
                 ForEach(Array(day.entries.enumerated()), id: \.element.id) { index, entry in
                     let row = DayEntryRow(entry: entry, above: thread(day, feeds, index - 1), below: thread(day, feeds, index), isTopOff: topOffs.contains(entry.id))
-                    Button { instantly { draft = Draft(editing: entry, unit: store.unit, log: store.log) } } label: { row }
+                    Button { instantly { store.draft = Draft(editing: entry, unit: store.unit, log: store.log) } } label: { row }
                     .buttonStyle(.plain)
                     .listRowInsets(.init(top: 0, leading: 14, bottom: 0, trailing: 16))
                     .listRowSeparator(.hidden)
@@ -89,6 +90,7 @@ struct DayView: View {
             }
         }
         .listSectionSpacing(12)
+        .readable()
         .overlay {
             if day.entries.isEmpty { ContentUnavailableView("Nothing logged", systemImage: "calendar") }
         }
@@ -104,10 +106,10 @@ struct DayView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if let toast = store.toast { ToastView(toast: toast).padding(.horizontal, 16) }
+            // Beside today, it's already there.
+            if let toast = store.toast, !isBesideToday { ToastView(toast: toast).padding(.horizontal, 16) }
         }
         .animation(.snappy, value: store.toast)
-        .entrySheet($draft)
     }
 
     private func header(_ day: Day) -> some View {
@@ -118,7 +120,7 @@ struct DayView: View {
                 Text(age).font(.subheadline.weight(.bold)).foregroundStyle(.quiet).lineLimit(1).fixedSize()
                     // The day needs the room more.
                     .dynamicTypeSize(...DynamicTypeSize.xLarge)
-                Image(.mascot).resizable().frame(width: 38, height: 40).accessibilityHidden(true)
+                if store.look == .cozy { Image(.mascot).resizable().frame(width: 38, height: 40).accessibilityHidden(true) }
             }
         }
         .fontDesign(.rounded)
@@ -132,7 +134,8 @@ struct DayView: View {
     /// What ties an entry to the next one down.
     private func thread(_ day: Day, _ feeds: [UUID: Int], _ index: Int) -> DayEntryRow.Thread {
         guard day.entries.indices.contains(index), day.entries.indices.contains(index + 1) else { return .none }
-        guard let feed = feeds[day.entries[index].id] else { return .stitches }
-        return feeds[day.entries[index + 1].id] == feed ? .sameFeed : .stitches
+        // Only this one says something. The stitches just look nice.
+        if let feed = feeds[day.entries[index].id], feeds[day.entries[index + 1].id] == feed { return .sameFeed }
+        return store.look == .cozy ? .stitches : .none
     }
 }

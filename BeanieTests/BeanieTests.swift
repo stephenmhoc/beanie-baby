@@ -708,6 +708,45 @@ struct DraftTests {
         return store
     }()
 
+    @Test func keepsItsLook() {
+        #expect(store.look == .cozy)
+        store.look = .simple
+        #expect(Store(inMemory: true, defaults: store.defaults).look == .simple)
+    }
+
+    @Test func followsItsPersonToAnotherDevice() {
+        final class Account: AccountValues {
+            var values: [String: String] = [:]
+            func string(forKey key: String) -> String? { values[key] }
+            func set(_ value: String?, forKey key: String) { values[key] = value }
+            func synchronize() -> Bool { true }
+        }
+        func device(_ account: Account, _ has: [String: String] = [:]) -> Store {
+            let defaults = UserDefaults(suiteName: UUID().uuidString)!
+            has.forEach { defaults.set($1, forKey: $0) }
+            return Store(inMemory: true, defaults: defaults, account: account)
+        }
+        // A phone from before this was kept hands over what it has, and no more.
+        let account = Account()
+        let phone = device(account, ["myName": "Dad", "unit": "ml"])
+        #expect(account.values == ["myName": "Dad", "unit": "ml"])
+        // A new iPad knows who it is.
+        let pad = device(account)
+        #expect(pad.myName == "Dad" && pad.unit == .ml && pad.look == .cozy)
+        // One set up before iCloud answered says nothing until it does, and then follows.
+        let late = Account()
+        let early = device(late)
+        #expect(early.myName.isEmpty && late.values.isEmpty)
+        late.values = account.values
+        early.takeFromAccount()
+        #expect(early.myName == "Dad")
+        #expect(early.defaults.string(forKey: "myName") == "Dad")
+        // Later choices go both ways.
+        pad.look = .simple
+        phone.takeFromAccount()
+        #expect(phone.look == .simple)
+    }
+
     @Test func addsChangesDeletesAndUndoes() {
         var entry = LogEntry(kind: .left, amount: 15, at: .now, by: "Mom")
         store.add(entry)

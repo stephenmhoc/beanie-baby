@@ -1,7 +1,7 @@
 # Beanie Baby
 
-A shared log of a newborn's feeds and diapers, for iPhone. Two taps per entry, no timers and no account: it uses the
-iCloud already on each phone.
+A shared log of a newborn's feeds and diapers, for iPhone and iPad. Two taps per entry, no timers and no account: it uses the
+iCloud already on each device.
 
 - `Beanie/Log.swift`: what an entry is, and counting them by day
 - `Beanie/Store.swift`: Core Data synced by `NSPersistentCloudKitContainer`. The log lives in the private iCloud database
@@ -13,6 +13,11 @@ iCloud already on each phone.
 
 `project.yml` generates the Xcode project: run `xcodegen generate` after changing it. The target is called `Beanie`.
 Launch with `-sample` for a week of made-up entries, or `-sample -empty` for a first launch; neither touches iCloud.
+
+## One person, several devices
+
+Devices signed in to the same Apple Account are the same person: the log is in that account's iCloud, and their name, unit and
+appearance are kept beside it (`NSUbiquitousKeyValueStore`, see `Store.followAccount`). No invite is needed, or possible.
 
 ## Invites
 

@@ -111,7 +111,7 @@ extension Store {
     /// An old answer could mean feeding twice, so it says when it might be one.
     fileprivate static func freshly(_ answer: (Store) -> String) async -> String {
         let (store, isFresh) = await fresh()
-        return isFresh ? answer(store) : "I couldn’t check iCloud, so this is only what’s on this iPhone. \(answer(store))"
+        return isFresh ? answer(store) : "I couldn’t check iCloud, so this is only what’s on this \(Store.device). \(answer(store))"
     }
 
     /// An amount worth asking about twice, in this phone's unit.

@@ -11,6 +11,7 @@
 		160208C8E7B7F299326516F9 /* SiriView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0C6E08BE5F5CD6D8BC4226 /* SiriView.swift */; };
 		1DECEC2F999AB44898F34214 /* GlanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFEBF7B3893AA38252E130EB /* GlanceView.swift */; };
 		1FA8341D77AEBB05D5E3FA6E /* Blanket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AFB98C58CCD7420B967FD69 /* Blanket.swift */; };
+		1FF89F358DA95F807B65F2B1 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 043002A912122BB7F9452B4F /* HomeView.swift */; };
 		2854E73C1B09CCAD8CE98671 /* Marks.swift in Sources */ = {isa = PBXBuildFile; fileRef = D87FB7ED41B2EFE5C3F22806 /* Marks.swift */; };
 		34796035C84D8746DA993D4C /* BeanieUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE4978FD504C803CE81B325E /* BeanieUITests.swift */; };
 		3A06749F131335EB7F753740 /* FeedingGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DD5CA210293753B9F87D549 /* FeedingGuide.swift */; };
@@ -90,6 +91,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		043002A912122BB7F9452B4F /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		0933CC59717D0BDCD15A5578 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0BAB10BBE00E46E6F503DF74 /* MuseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MuseView.swift; sourceTree = "<group>"; };
 		0E91E41EF7E3CD798DBA85A7 /* BeanieTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = BeanieTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -181,6 +183,7 @@
 				9C0D5F32F631A9086D971BD2 /* DaysView.swift */,
 				9871766E543736D64771470F /* EntrySheet.swift */,
 				8DD5CA210293753B9F87D549 /* FeedingGuide.swift */,
+				043002A912122BB7F9452B4F /* HomeView.swift */,
 				A6C0B7C0CA80403506F33EC1 /* ImportView.swift */,
 				0BAB10BBE00E46E6F503DF74 /* MuseView.swift */,
 				0F00BFCE056E81E927EE8AC2 /* NoteField.swift */,
@@ -408,6 +411,7 @@
 				73847A91032ED6A9701472D6 /* EntrySheet.swift in Sources */,
 				3A06749F131335EB7F753740 /* FeedingGuide.swift in Sources */,
 				76AD9A980BCD21209CB5E5DE /* GlanceView.swift in Sources */,
+				1FF89F358DA95F807B65F2B1 /* HomeView.swift in Sources */,
 				4FF8D4CFD4B190C264AA9652 /* ImportView.swift in Sources */,
 				43E9A7A4AB9A99AA9A9D7428 /* KindIcon.swift in Sources */,
 				3CB73DEED7952A447ACC4A9D /* Log.swift in Sources */,
@@ -642,7 +646,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.merimerimeri.BeanieBaby.Widgets;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -660,7 +664,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.merimerimeri.BeanieBaby;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -712,7 +716,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.merimerimeri.BeanieBaby.Widgets;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -730,7 +734,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.merimerimeri.BeanieBaby;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};

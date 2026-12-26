@@ -19,7 +19,25 @@ final class BeanieUITests: XCTestCase {
         add(picture)
     }
 
-    func testLoggingFeedsAndDiapers() {
+    /// Taps a row in Settings, once it has come out from behind the invite button.
+    private func tapSetting(_ name: String, in app: XCUIApplication, above: Bool = false) {
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        let edge = app.buttons["Send an invite link"].frame.minY
+        for _ in 0..<8 where !(row.exists && row.isHittable && row.frame.maxY < edge - 12) {
+            if above { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
+        }
+        row.tap()
+    }
+
+    /// These go from page to page, and an iPad shows two of them at once.
+    private func skipOnIPad() throws { try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad) }
+
+    private func assertClear(_ field: XCUIElement, of button: XCUIElement) {
+        XCTAssertLessThanOrEqual(field.frame.maxY, button.frame.minY, "\(field.frame) is under \(button.frame)")
+    }
+
+    func testLoggingFeedsAndDiapers() throws {
+        try skipOnIPad()
         let app = launch()
         XCTAssert(app.buttons["Feed"].waitForExistence(timeout: 10))
         capture("1 today")
@@ -102,30 +120,29 @@ final class BeanieUITests: XCTestCase {
         app.buttons["Settings"].tap()
         XCTAssert(app.buttons["Send an invite link"].waitForExistence(timeout: 5))
         capture("7 settings")
-        app.swipeUp()
-        app.buttons["Siri"].tap()
+        tapSetting("Siri", in: app)
         XCTAssert(app.staticTexts["“Log pee in Beanie”"].waitForExistence(timeout: 5))
         capture("7 siri")
         app.navigationBars["Hey Siri…"].buttons.firstMatch.tap()
-        app.buttons["Muse"].tap()
+        tapSetting("Muse", in: app)
         XCTAssert(app.buttons["Copy the message for Muse"].waitForExistence(timeout: 5))
         capture("29 muse")
         app.swipeUp()
         capture("30 muse more")
         app.navigationBars["Muse"].buttons.firstMatch.tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sync now'")).firstMatch.tap()
+        tapSetting("Sync now", in: app)
         XCTAssert(app.buttons["Sync now, Synced just now"].waitForExistence(timeout: 5))
-        app.swipeDown()
-        app.buttons["Feeding guide"].tap()
+        tapSetting("Feeding guide", in: app, above: true)
         XCTAssert(app.staticTexts["How much, each feed"].waitForExistence(timeout: 5))
         capture("16 guide")
-        app.swipeUp(velocity: .fast)
-        app.swipeUp(velocity: .fast)
-        XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Cleveland Clinic'")).firstMatch.waitForExistence(timeout: 5))
+        let source = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Cleveland Clinic'")).firstMatch
+        for _ in 0..<6 where !(source.exists && source.isHittable) { app.swipeUp(velocity: .fast) }
+        XCTAssert(source.exists)
         capture("17 guide end")
     }
 
-    func testNotesAndTheDaysPage() {
+    func testNotesAndTheDaysPage() throws {
+        try skipOnIPad()
         let app = launch()
         XCTAssert(app.buttons["Diaper"].waitForExistence(timeout: 10))
         app.buttons["Diaper"].tap()
@@ -150,7 +167,11 @@ final class BeanieUITests: XCTestCase {
         let words = app.descendants(matching: .any)["Note"].firstMatch
         XCTAssert(words.waitForExistence(timeout: 5))
         words.tap()
-        words.typeText("better after a break\n")
+        words.typeText("better after a break")
+        sleep(1)
+        capture("21 typing")
+        assertClear(words, of: app.buttons["Save"])
+        words.typeText("\n")
         app.buttons["Right"].tap()
         sleep(1)
         capture("22 feed note")
@@ -180,6 +201,126 @@ final class BeanieUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label MATCHES '.*day, .*feeds.*' AND NOT label BEGINSWITH 'Today' AND NOT label BEGINSWITH 'Yesterday'")).element(boundBy: 1).tap()
         sleep(1)
         capture("28 weekday")
+    }
+
+    func testTheSimpleLook() throws {
+        try skipOnIPad()
+        let app = launch()
+        if !app.buttons["Settings"].waitForExistence(timeout: 5) { app.navigationBars.firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.93, dy: 0.5)).tap() }
+        app.buttons["Settings"].tap()
+        XCTAssert(app.buttons["Send an invite link"].waitForExistence(timeout: 5))
+        tapSetting("Simple", in: app)
+        XCTAssert(app.buttons["Simple"].isSelected)
+        capture("40 setting")
+        app.buttons["Done"].firstMatch.tap()
+
+        app.buttons["Feed"].tap()
+        XCTAssert(app.buttons["Right"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("41 simple feed")
+        app.buttons["Right"].tap()
+        sleep(1)
+        capture("42 simple picked")
+        app.buttons["Save"].tap()
+        XCTAssert(app.staticTexts["Saved Right, 15 min"].waitForExistence(timeout: 5))
+
+        app.buttons["Diaper"].tap()
+        XCTAssert(app.buttons["Poop"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("43 simple diaper")
+        // Pulled down by its title, it goes away without saving.
+        app.staticTexts["Diaper"].firstMatch.press(forDuration: 0.05, thenDragTo: app.buttons["Save"])
+        XCTAssert(app.buttons["Close"].waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Saved Poop"].exists)
+
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Right'")).firstMatch.tap()
+        XCTAssert(app.staticTexts["Edit feed"].waitForExistence(timeout: 5))
+        app.buttons["Add a note"].tap()
+        sleep(1)
+        capture("44 simple edit")
+        app.buttons["Close"].tap()
+        XCTAssert(app.buttons["Close"].waitForNonExistence(timeout: 5))
+        app.buttons["Days"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Yesterday'")).firstMatch.tap()
+        sleep(1)
+        capture("45 simple day")
+    }
+
+    /// Only on an iPad: today and the days side by side, whichever way it's held.
+    func testOnAnIPad() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .portrait
+        let app = launch()
+        XCTAssert(app.buttons["Feed"].waitForExistence(timeout: 10))
+        sleep(1)
+        capture("50 portrait")
+        app.buttons["Feed"].tap()
+        XCTAssert(app.buttons["Right"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("51 portrait feed")
+        // Turning it keeps what was picked.
+        app.buttons["Right"].tap()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        XCTAssert(app.buttons["Right"].isSelected)
+        capture("52 landscape feed")
+        app.buttons["Save"].tap()
+        XCTAssert(app.staticTexts["Saved Right, 15 min"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts.matching(identifier: "Saved Right, 15 min").count, 1)
+        capture("53 landscape")
+        // Beside today, not over it.
+        XCTAssertFalse(app.buttons["Days"].exists)
+        let today = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Right'")).firstMatch
+        today.swipeUp()
+        today.swipeUp()
+        // Its row on the left. The one on the right has dots between the counts, which aren't in its label.
+        app.buttons["Yesterday, 7 feeds, 7 diapers"].firstMatch.tap()
+        XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH 'old'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssert(app.buttons["Feed"].isHittable)
+        sleep(1)
+        capture("54 landscape day")
+        // An edit from the column on the right outlives it, and so does the day.
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Formula'")).firstMatch.tap()
+        XCTAssert(app.staticTexts["Edit feed"].waitForExistence(timeout: 5))
+        app.buttons["Breast milk"].tap()
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        XCTAssert(app.staticTexts["Edit feed"].exists)
+        XCTAssert(app.buttons["Breast milk"].isSelected)
+        app.buttons["Close"].tap()
+        XCTAssert(app.buttons["Close"].waitForNonExistence(timeout: 5))
+        let day = app.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH 'old'")).firstMatch
+        XCTAssert(day.exists)
+        capture("54 portrait day")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        XCTAssert(day.exists)
+        XCTAssert(app.staticTexts["Beanie today"].isHittable)
+        app.buttons["Diaper"].tap()
+        XCTAssert(app.buttons["Poop"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("55 landscape diaper")
+        app.buttons["Close"].tap()
+        XCTAssert(app.buttons["Close"].waitForNonExistence(timeout: 5))
+        // Lying down with the keyboard up is the least room there is.
+        app.buttons["Feed"].tap()
+        XCTAssert(app.buttons["Add a note"].waitForExistence(timeout: 5))
+        app.buttons["Add a note"].tap()
+        let words = app.descendants(matching: .any)["Note"].firstMatch
+        XCTAssert(words.waitForExistence(timeout: 5))
+        words.tap()
+        words.typeText("sleepy")
+        sleep(1)
+        capture("56 landscape note")
+        XCTAssert(app.buttons["Save"].isHittable)
+        assertClear(words, of: app.buttons["Save"])
+        app.buttons["Close"].tap()
+        XCTAssert(app.buttons["Close"].waitForNonExistence(timeout: 5))
+        app.buttons["Settings"].tap()
+        XCTAssert(app.buttons["Send an invite link"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("57 settings")
     }
 
     func testTheNightGoesOnAfterMidnight() {

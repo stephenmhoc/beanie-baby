@@ -49,21 +49,29 @@ final class Store {
     var problem: String?
     /// Asked for from outside the app: open the feed sheet.
     var wantsFeed = false
+    /// What the entry sheet opens with, whichever page asked for it.
+    var draft: Draft?
     /// An entry sheet is open, wherever.
     var isEntering = false
 
     var unit: VolumeUnit {
-        didSet { defaults.set(unit.rawValue, forKey: "unit") }
+        didSet { keep(unit.rawValue, as: "unit") }
     }
-    /// Who this phone logs as.
+    /// Whatever the others like.
+    var look: Look {
+        didSet { keep(look.rawValue, as: "look") }
+    }
+    /// Who this phone logs as. Like the two above, the same on every device of one Apple Account.
     var myName: String {
-        didSet { defaults.set(myName, forKey: "myName") }
+        didSet { keep(myName, as: "myName") }
     }
 
     @ObservationIgnored let container: NSPersistentCloudKitContainer
     @ObservationIgnored private var privateStore: NSPersistentStore?
     @ObservationIgnored private var sharedStore: NSPersistentStore?
     @ObservationIgnored let defaults: UserDefaults
+    /// Nil for tests and sample data.
+    @ObservationIgnored private var account: (any AccountValues)?
     @ObservationIgnored private var undoAction: (() -> Void)?
     @ObservationIgnored private var observers: [Task<Void, Never>] = []
     @ObservationIgnored private var willReload = false
@@ -92,11 +100,12 @@ final class Store {
     }()
 
     /// `inMemory` keeps everything on this phone and forgets it: tests and sample data.
-    init(inMemory: Bool = false, defaults: UserDefaults = .standard) {
+    init(inMemory: Bool = false, defaults: UserDefaults = .standard, account: (any AccountValues)? = nil) {
         self.defaults = defaults
         feedsWidgets = !inMemory
         myName = defaults.string(forKey: "myName") ?? ""
         unit = defaults.string(forKey: "unit").flatMap(VolumeUnit.init) ?? .oz
+        look = defaults.string(forKey: "look").flatMap(Look.init) ?? .cozy
         chosenBabyID = defaults.string(forKey: "babyID").flatMap(UUID.init)
         lastSynced = defaults.object(forKey: "lastSynced") as? Date
         unsent = defaults.dictionary(forKey: "unsent") as? [String: Date] ?? [:]
@@ -131,6 +140,8 @@ final class Store {
         reload()
 
         if !inMemory { watchCloud() }
+        self.account = account ?? (inMemory ? nil : NSUbiquitousKeyValueStore.default)
+        followAccount()
 
         for name in [NSNotification.Name.NSPersistentStoreRemoteChange, NSManagedObjectContext.didMergeChangesObjectIDsNotification] {
             observers.append(Task { [weak self] in
@@ -148,10 +159,53 @@ final class Store {
         }
     }
 
+    // MARK: One person, several devices
+
+    static let device = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+    /// A new device, whose person may already have a name on another one.
+    var isAskingAccount = false
+    private static let kept = ["myName", "unit", "look"]
+
+    private func keep(_ value: String, as key: String) {
+        defaults.set(value, forKey: key)
+        if let account, account.string(forKey: key) != value { account.set(value, forKey: key) }
+    }
+
+    private func followAccount() {
+        guard let account else { return }
+        // Listening before asking: on a new device, this is where the first answer comes in.
+        NotificationCenter.default.addObserver(forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.takeFromAccount() }
+        }
+        account.synchronize()
+        if myName.isEmpty {
+            isAskingAccount = true
+            // No answer also means there's nothing, and iCloud doesn't say so.
+            observers.append(Task { [weak self] in
+                try? await Task.sleep(for: .seconds(10))
+                self?.isAskingAccount = false
+            })
+        }
+        takeFromAccount()
+        // Chosen here before it was kept there.
+        for key in Self.kept where account.string(forKey: key) == nil {
+            if let value = defaults.string(forKey: key), !value.isEmpty { account.set(value, forKey: key) }
+        }
+    }
+
+    /// What this person chose on another of their devices. A new iPad needn't ask who they are.
+    func takeFromAccount() {
+        guard let account else { return }
+        if let name = account.string(forKey: "myName"), !name.isEmpty, name != myName { myName = name }
+        if let new = account.string(forKey: "unit").flatMap(VolumeUnit.init), new != unit { unit = new }
+        if let new = account.string(forKey: "look").flatMap(Look.init), new != look { look = new }
+    }
+
     func refreshToday() {
         // Logged from a widget a while ago: no longer news.
         if let toast, toast.at < .now - 60 { dismissToast() }
         today = .now
+        takeFromAccount()
         reload()
     }
 
@@ -180,8 +234,8 @@ final class Store {
 
     /// Entries always save on this phone. This says when the others can't see them.
     var syncWarning: String? {
-        if !hasAccount { return "Only on this phone. Sign in to iCloud in Settings to back up and share." }
-        return failedSyncs.isEmpty ? nil : "Saved on this phone. Not synced yet."
+        if !hasAccount { return "Only on this \(Self.device). Sign in to iCloud in Settings to back up and share." }
+        return failedSyncs.isEmpty ? nil : "Saved on this \(Self.device). Not synced yet."
     }
 
     /// Whether the last time anyone asked, both databases answered.
@@ -690,6 +744,8 @@ final class Store {
     func accept(_ metadata: CKShare.Metadata) async {
         // Opening your own link changes nothing.
         guard let sharedStore, metadata.participantRole != .owner else { return }
+        // Somebody new, most likely.
+        isAskingAccount = false
         joining = (metadata.share[CKShare.SystemFieldKey.title] as? String ?? "the log", metadata.share.recordID.zoneID)
         defaults.set(metadata.share.recordID.zoneID.key, forKey: "joiningZone")
         do {
@@ -706,6 +762,15 @@ final class Store {
         }
     }
 }
+
+/// A few words that go with an Apple Account, kept by iCloud apart from the log.
+protocol AccountValues: AnyObject {
+    func string(forKey key: String) -> String?
+    func set(_ value: String?, forKey key: String)
+    @discardableResult func synchronize() -> Bool
+}
+
+extension NSUbiquitousKeyValueStore: AccountValues {}
 
 private extension CKRecordZone.ID {
     /// Survives a relaunch.

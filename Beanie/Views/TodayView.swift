@@ -3,11 +3,13 @@ import SwiftUI
 struct TodayView: View {
     @Environment(Store.self) private var store
     @Environment(\.scenePhase) private var scenePhase
-    @State private var draft: Draft?
+    @Binding var path: [Page]
+    /// With all the days beside it, a day opens there.
+    var showDay: ((Date) -> Void)?
     @State private var showsSettings = false
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             let log = store.log
             let day = log.since(store.today)
             let lastNight = log.lastNight(store.today)
@@ -40,7 +42,7 @@ struct TodayView: View {
             // Another baby's log starts at its own latest.
             .id(store.baby?.id)
             .listSectionSpacing(12)
-            .contentMargins(.horizontal, 14, for: .scrollContent)
+            .readable(margin: 14)
             .contentMargins(.top, 4, for: .scrollContent)
             .scrollContentBackground(.hidden)
             .background(.ground)
@@ -56,21 +58,21 @@ struct TodayView: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
                             // What the buttons beside it leave on the narrowest iPhone.
-                            .frame(width: 215, alignment: .leading)
+                            .frame(width: UIDevice.current.userInterfaceIdiom == .pad ? 280 : 215, alignment: .leading)
                             .accessibilityAddTraits(.isHeader)
                     }
                 }
                 .sharedBackgroundVisibility(store.babies.count > 1 ? .automatic : .hidden)
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    NavigationLink("Days") { DaysView() }
+                    if showDay == nil { NavigationLink("Days", value: Page.days) }
                     Button("Settings", systemImage: "gearshape") { showsSettings = true }
                 }
             }
             .safeAreaBar(edge: .top, spacing: 0) { totals(day, log) }
             // Like the header: the list blurs away under it.
             .safeAreaBar(edge: .bottom, spacing: 0) { bottomBar }
+            .navigationDestination(for: Page.self, destination: \.view)
         }
-        .entrySheet($draft)
         // Two sheets can't change places at once: a feed asked for meanwhile waits until Settings has gone.
         .sheet(isPresented: $showsSettings, onDismiss: openWantedFeed) { SettingsView() }
         .onChange(of: store.wantsFeed, initial: true) {
@@ -94,14 +96,26 @@ struct TodayView: View {
     }
 
     private func row(for day: Day) -> some View {
-        NavigationLink { DayView(date: day.start) } label: {
-            HStack {
-                Text("Yesterday").bold()
-                Spacer()
-                Text("\(day.feeds) \(day.feeds == 1 ? "feed" : "feeds"), \(day.diapers) \(day.diapers == 1 ? "diaper" : "diapers")")
-                    .foregroundStyle(.quiet)
+        let label = HStack {
+            Text("Yesterday").bold()
+            Spacer()
+            Text("\(day.feeds) \(day.feeds == 1 ? "feed" : "feeds"), \(day.diapers) \(day.diapers == 1 ? "diaper" : "diapers")")
+                .foregroundStyle(.quiet)
+        }
+        .fontDesign(.rounded)
+        return Group {
+            if let showDay {
+                Button { showDay(day.start) } label: { 
+                    HStack(spacing: 10) {
+                        label
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            } else {
+                NavigationLink(value: Page.day(day.start)) { label }
             }
-            .fontDesign(.rounded)
         }
         .listRowBackground(Color.card)
     }
@@ -122,6 +136,7 @@ struct TodayView: View {
         }
         .padding(.horizontal, 22)
         .padding(.bottom, 8)
+        .frame(maxWidth: 792)
     }
 
     private var title: String { store.babyName.isEmpty ? "Today" : "\(store.babyName) today" }
@@ -180,6 +195,7 @@ struct TodayView: View {
         .padding(.horizontal, 16)
         .padding(.top, 12)
         .padding(.bottom, 4)
+        .frame(maxWidth: 792)
         .animation(.snappy, value: store.toast)
     }
 
@@ -206,7 +222,7 @@ struct TodayView: View {
 
     private func open(_ new: Draft) {
         store.dismissToast()
-        instantly { draft = new }
+        instantly { store.draft = new }
     }
 }
 
