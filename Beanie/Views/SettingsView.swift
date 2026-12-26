@@ -135,6 +135,7 @@ struct SettingsView: View {
             myName = store.myName
         }
         .onDisappear(perform: saveNames)
+        .onChange(of: store.lastSynced) { if store.syncWarning == nil, !store.isSending { syncProblem = nil } }
         .onChange(of: store.changes, initial: true) { people = store.people() }
         // Closing this never withdraws the link: apps don't reliably say whether it was sent, and
         // withdrawing one that was would lock that person out. Unused ones are listed, to swipe away.

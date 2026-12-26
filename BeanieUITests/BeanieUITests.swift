@@ -71,7 +71,7 @@ final class BeanieUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sync now'")).firstMatch.tap()
         XCTAssert(app.buttons["Sync now, Synced just now"].waitForExistence(timeout: 5))
         app.buttons["Feeding guide"].tap()
-        XCTAssert(app.staticTexts["How much at a feed"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts["Pumped breast milk, each feed"].waitForExistence(timeout: 5))
         capture("16 guide")
         app.swipeUp(velocity: .fast)
         app.swipeUp(velocity: .fast)

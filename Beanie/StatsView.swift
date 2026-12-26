@@ -20,6 +20,8 @@ struct StatsView: View {
             }
             .fontDesign(.rounded)
             .foregroundStyle(.ink)
+            // The numbers are a fixed size, so the words beside them can only grow so much.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
         } else {
             Text("Open Beanie Baby to start").font(.headline).fontDesign(.rounded).multilineTextAlignment(.center)
         }
@@ -45,7 +47,7 @@ struct StatsView: View {
                                 .font(.system(size: 9, weight: isToday ? .heavy : .semibold, design: .rounded))
                                 .foregroundStyle(isToday ? .ink : .quiet)
                                 .lineLimit(1)
-                                .fixedSize()
+                                .minimumScaleFactor(0.7)
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -54,7 +56,7 @@ struct StatsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(average.map { "\($0.formatted(.number.precision(.fractionLength(0...1)))) \(name) a day. " } ?? "")"
+        .accessibilityLabel("\(average.map { "\($0.formatted(.number.precision(.fractionLength(0...1)))) \(name) a day. " } ?? "\(name.capitalized). ")"
             + days.filter(moment.log.hasStarted).map { "\($0.title(today: moment.date)): \($0[keyPath: count])" }.joined(separator: ", "))
     }
 

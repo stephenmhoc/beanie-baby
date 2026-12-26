@@ -32,7 +32,7 @@ struct LogTests {
     @Test func guideSpeaksThisPhonesUnit() {
         #expect(FeedingGuide.ages.map { $0.each(.oz) } == ["2–10 ml", "5–15 ml", "1 oz", "1–2 oz", "2–3 oz", "3–4 oz", "3–4 oz"])
         #expect(FeedingGuide.ages.map { $0.each(.ml) } == ["2–10 ml", "5–15 ml", "30 ml", "30–60 ml", "60–90 ml", "90–120 ml", "90–120 ml"])
-        #expect(FeedingGuide.ages.compactMap { $0.total(.oz) } == ["10–20 oz a day", "15–25 oz a day", "24–30 oz a day"])
+        #expect(FeedingGuide.ages.compactMap { $0.total(.oz) } == ["10–20 oz a day", "15–25 oz a day", "24–30 oz a day", "Varies, 18+ oz a day"])
     }
 
     @Test func averagesOnlyFullDays() {
@@ -429,7 +429,7 @@ struct DraftTests {
         _ = try await LogDiaper(.poop).perform()
         #expect(store.log.entries.map(\.kind) == [.poop])
         #expect(store.log.entries.first?.by == "Dad")
-        _ = try await LogFeed().perform()
+        #expect(store.quickLog(nil) == "Saved Left, 15 min")
         #expect(store.log.lastFeed?.kind == .left)
         #expect(store.log.lastFeed?.amount == 15)
         store.undo()

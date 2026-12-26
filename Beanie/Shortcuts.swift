@@ -31,6 +31,7 @@ struct LogAnyFeed: AppIntent {
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         let store = Store.live
+        guard store.baby != nil else { throw Quick.Failure.notReady }
         let kind = feed.kind
         let unit = kind.isHandFed ? (store.unit == .oz ? "ounces" : "milliliters") : "minutes"
         // "At nine" can become tonight, or yesterday morning.
@@ -51,13 +52,31 @@ struct LogAnyFeed: AppIntent {
     private static func isLikely(_ time: Date) -> Bool { time <= .now + 60 && time > .now - 86400 }
 }
 
+/// The likely next feed: the other side, or another bottle, as long or as much as last time.
+struct LogFeed: AppIntent {
+    static let title: LocalizedStringResource = "Log the next feed"
+    static let supportedModes: IntentModes = .background
+
+    @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
+        // What's next depends on what the others just logged.
+        let (store, isFresh) = await Store.fresh()
+        guard store.baby != nil else { throw Quick.Failure.notReady }
+        let kind = store.log.nextFeed
+        if !isFresh {
+            let amount = kind.text(kind.shown(store.log.lastAmount(kind, unit: store.unit), in: store.unit), in: store.unit)
+            try await requestConfirmation(dialog: "I couldn’t check iCloud for newer feeds. Log \(kind.name), \(amount)?")
+        }
+        guard let message = store.quickLog(kind) else { throw Quick.Failure.notReady }
+        return .result(dialog: "\(message)")
+    }
+}
+
 struct LastFeed: AppIntent {
     static let title: LocalizedStringResource = "When was the last feed?"
     static let supportedModes: IntentModes = .background
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
-        let store = await Store.fresh()
-        return .result(dialog: "\(store.answer(for: store.log.lastFeed, none: "No feeds yet."))")
+        .result(dialog: "\(await Store.freshly { $0.answer(for: $0.log.lastFeed, none: "No feeds yet.") })")
     }
 }
 
@@ -66,8 +85,7 @@ struct LastDiaper: AppIntent {
     static let supportedModes: IntentModes = .background
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
-        let store = await Store.fresh()
-        return .result(dialog: "\(store.answer(for: store.log.lastDiaper, none: "No diapers yet."))")
+        .result(dialog: "\(await Store.freshly { $0.answer(for: $0.log.lastDiaper, none: "No diapers yet.") })")
     }
 }
 
@@ -76,19 +94,24 @@ struct TodaySoFar: AppIntent {
     static let supportedModes: IntentModes = .background
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
-        let store = await Store.fresh()
-        return .result(dialog: "\(store.todaySoFar())")
+        .result(dialog: "\(await Store.freshly { $0.todaySoFar() })")
     }
 }
 
 extension Store {
     /// What the others logged a moment ago belongs in the answer, but nobody waits long for one.
-    fileprivate static func fresh() async -> Store {
-        _ = await live.syncNow(within: 3)
+    fileprivate static func fresh() async -> (Store, Bool) {
+        let isFresh = await live.syncNow(within: 4)
         // What just arrived takes a moment to get from the database to the log.
         try? await Task.sleep(for: .milliseconds(300))
-        live.refreshToday()
-        return live
+        live.reread()
+        return (live, isFresh)
+    }
+
+    /// An old answer could mean feeding twice, so it says when it might be one.
+    fileprivate static func freshly(_ answer: (Store) -> String) async -> String {
+        let (store, isFresh) = await fresh()
+        return isFresh ? answer(store) : "I couldn’t check iCloud, so this is only what’s on this iPhone. \(answer(store))"
     }
 
     /// An amount worth asking about twice, in this phone's unit.

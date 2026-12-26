@@ -70,6 +70,7 @@ final class Store {
     @ObservationIgnored private var imported: Set<String> = []
     /// Databases that have answered, one way or the other, since "Sync now".
     @ObservationIgnored private var answered: Set<String> = []
+    @ObservationIgnored private var syncStart = Date.distantPast
     /// When something was last saved here that iCloud hasn't taken yet, by database.
     private var unsent: [String: Date] {
         didSet { defaults.set(unsent, forKey: "unsent") }
@@ -186,20 +187,31 @@ final class Store {
             lastSynced = .now
             return true
         }
-        guard !isSyncing else { return false }
+        let start = Date.now
+        if isSyncing {
+            // Someone already asked: the same answer will do.
+            while isSyncing, Date.now < start + seconds { try? await Task.sleep(for: .milliseconds(200)) }
+            return !isSyncing && failedSyncs.isEmpty && !isSending
+        }
         isSyncing = true
-        defer { isSyncing = false }
+        // What went wrong earlier says nothing about now, unless now brings no answer.
+        let earlier = failedSyncs
+        failedSyncs = []
+        defer {
+            if failedSyncs.isEmpty, !stores.allSatisfy({ answered.contains($0.identifier) }) { failedSyncs = earlier }
+            isSyncing = false
+        }
+        answered = []
+        syncStart = start
         await checkAccount()
         guard hasAccount else { return false }
 
         // Core Data has no "sync now", but it checks with iCloud whenever the app comes back to the front. So say it did.
         // The sender is made up, which keeps UIKit's own listeners out of it. Closing and reopening the log instead
         // can leave it not syncing at all: CloudKit takes its time to let go of it.
-        answered = []
         NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: NSObject())
-        let deadline = Date.now + seconds
-        while Date.now < deadline {
-            if !failedSyncs.isEmpty, !answered.isEmpty { return false }
+        while Date.now < start + seconds {
+            if !failedSyncs.isEmpty { return false }
             if !isSending, stores.allSatisfy({ answered.contains($0.identifier) }) { return true }
             try? await Task.sleep(for: .milliseconds(200))
         }
@@ -230,18 +242,25 @@ final class Store {
         let kind = "\(event.storeIdentifier) \(event.type.rawValue)"
         if event.succeeded {
             failedSyncs.remove(kind)
-            if event.type != .setup { lastSynced = .now }
+            if event.type != .setup, failedSyncs.isEmpty { lastSynced = .now }
             // Something saved while this was already on its way goes with the next one.
             if event.type == .export, let saved = unsent[event.storeIdentifier], saved <= event.startDate { unsent[event.storeIdentifier] = nil }
         } else {
             failedSyncs.insert(kind)
             Self.logger.error("Sync failed: \(event.error)")
         }
-        if event.type == .import { answered.insert(event.storeIdentifier) }
+        // One that was just under way when asked is as good as new.
+        if event.type == .import, event.startDate > syncStart - 5 { answered.insert(event.storeIdentifier) }
         reload()
         // A log can be ours or shared with us. Until both have answered, starting another could split it in two.
         if event.type == .import, event.succeeded { imported.insert(event.storeIdentifier) }
         if [privateStore, sharedStore].allSatisfy({ $0.map { imported.contains($0.identifier) } ?? true }) { stopChecking() }
+    }
+
+    /// Reads everything again, also what this phone thinks it knows.
+    func reread() {
+        context.refreshAllObjects()
+        refreshToday()
     }
 
     func stopChecking() { isCheckingCloud = false }
@@ -501,10 +520,21 @@ final class Store {
 
     private func publish() {
         guard feedsWidgets else { return }
+        guard baby != nil else {
+            // The widgets say to open the app.
+            published = nil
+            if Snapshot.load() != nil {
+                Snapshot.clear()
+                WidgetCenter.shared.reloadAllTimelines()
+            }
+            return
+        }
         // Enough for the five-day widget, and for the last of each after a quiet spell.
-        let cutoff = Calendar.current.startOfDay(for: .now) - 5 * 86400
+        let cutoff = Calendar.current.date(byAdding: .day, value: -5, to: Calendar.current.startOfDay(for: .now))!
         let recent = max(60, log.entries.count { $0.at >= cutoff })
-        let snapshot = Snapshot(entries: log.entries.prefix(recent).map { LogEntry(id: $0.id, kind: $0.kind, amount: $0.amount, at: $0.at, by: "") })
+        // The very first says since when a day without entries means something.
+        let shown = Array(log.entries.prefix(recent)) + log.entries.dropFirst(recent).suffix(1)
+        let snapshot = Snapshot(entries: shown.map { LogEntry(id: $0.id, kind: $0.kind, amount: $0.amount, at: $0.at, by: "") })
         guard snapshot != published ?? Snapshot.load() else { return }
         published = snapshot
         snapshot.save()

@@ -14,6 +14,7 @@ struct FeedingGuide: View {
         var milliliters: ClosedRange<Double>?
         var ounces: ClosedRange<Double>?
         var daily: ClosedRange<Double>?
+        var atLeast: Double?
         var id: String { name }
 
         func each(_ unit: VolumeUnit) -> String {
@@ -21,7 +22,10 @@ struct FeedingGuide: View {
             return ounces.map { Self.text($0, in: unit) } ?? ""
         }
 
-        func total(_ unit: VolumeUnit) -> String? { daily.map { "\(Self.text($0, in: unit)) a day" } }
+        func total(_ unit: VolumeUnit) -> String? {
+            if let atLeast { return "Varies, \(Self.text(atLeast...atLeast, in: unit).replacing(" ", with: "+ ")) a day" }
+            return daily.map { "\(Self.text($0, in: unit)) a day" }
+        }
 
         private static func text(_ ounces: ClosedRange<Double>, in unit: VolumeUnit) -> String {
             let scale = unit == .ml ? VolumeUnit.mlPerOunce : 1
@@ -41,13 +45,13 @@ struct FeedingGuide: View {
         Age(name: "Day 7", ounces: 1...2, daily: 10...20),
         Age(name: "Weeks 2 and 3", ounces: 2...3, daily: 15...25),
         Age(name: "1 to 6 months", ounces: 3...4, daily: 24...30),
-        Age(name: "6 months and up", ounces: 3...4),
+        Age(name: "6 months and up", ounces: 3...4, atLeast: 18),
     ]
 
     var body: some View {
         NavigationStack {
             List {
-                section("How much at a feed", footer: "These are for pumped breast milk. The source has no separate chart for formula, so ask your pediatrician.") {
+                section("Pumped breast milk, each feed", footer: "The source has no chart for formula. Ask your pediatrician how much.") {
                     ForEach(Self.ages) { age in
                         HStack {
                             Text(age.name).bold()

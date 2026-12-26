@@ -6,8 +6,8 @@ import Foundation
 
 /// What the app does when asked. Only the app fills these in.
 @MainActor enum Quick {
-    /// Logs right away and says what it logged. No kind means the likely next feed.
-    static var log: ((Kind?) -> String?)?
+    /// Logs right away and says what it logged.
+    static var log: ((Kind) -> String?)?
     static var openFeed: (() -> Void)?
 
     enum Failure: Error, CustomLocalizedStringResourceConvertible {
@@ -15,7 +15,7 @@ import Foundation
         var localizedStringResource: LocalizedStringResource { "That wasn’t logged. Open Beanie Baby and try there." }
     }
 
-    fileprivate static func save(_ kind: Kind?) throws -> IntentDialog {
+    fileprivate static func save(_ kind: Kind) throws -> IntentDialog {
         guard let message = log?(kind) else { throw Failure.notReady }
         return "\(message)"
     }
@@ -25,7 +25,7 @@ enum DiaperKind: String, AppEnum {
     case pee, poop, both
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Diaper"
-    static let caseDisplayRepresentations: [DiaperKind: DisplayRepresentation] = [.pee: "Pee", .poop: "Poop", .both: "Pee and poop"]
+    static let caseDisplayRepresentations: [DiaperKind: DisplayRepresentation] = [.pee: "Pee", .poop: "Poop", .both: .init(title: "Pee and poop", synonyms: ["Both"])]
 
     var kind: Kind {
         switch self {
@@ -52,17 +52,6 @@ struct LogDiaper: LiveActivityIntent {
     }
 }
 
-/// The likely next feed: the other side, or another bottle, as long or as much as last time.
-struct LogFeed: LiveActivityIntent {
-    static let title: LocalizedStringResource = "Log the next feed"
-    static let supportedModes: IntentModes = .background
-    @available(iOS 27.0, *) static var allowedExecutionTargets: IntentExecutionTargets { .main }
-
-    @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
-        .result(dialog: try Quick.save(nil))
-    }
-}
-
 struct OpenFeed: AppIntent {
     static let title: LocalizedStringResource = "Add a feed"
     static let supportedModes: IntentModes = .foreground(.immediate)
@@ -83,6 +72,8 @@ struct Snapshot: Codable, Equatable {
     static func load() -> Snapshot? {
         UserDefaults(suiteName: group)?.data(forKey: key).flatMap { try? JSONDecoder().decode(Snapshot.self, from: $0) }
     }
+
+    static func clear() { UserDefaults(suiteName: group)?.removeObject(forKey: key) }
 
     func save() {
         UserDefaults(suiteName: Self.group)?.set(try? JSONEncoder().encode(self), forKey: Self.key)

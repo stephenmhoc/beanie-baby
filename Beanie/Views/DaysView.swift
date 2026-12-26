@@ -63,6 +63,12 @@ struct DayView: View {
                 .listRowInsets(.init(top: 0, leading: 14, bottom: 0, trailing: 16))
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.card)
+                .swipeActions {
+                    Button("Delete", systemImage: "trash", role: .destructive) { store.delete(entry.id) }
+                }
+        }
+        .overlay {
+            if day.entries.isEmpty { ContentUnavailableView("Nothing logged", systemImage: "calendar") }
         }
         .scrollContentBackground(.hidden)
         .background(.ground)
