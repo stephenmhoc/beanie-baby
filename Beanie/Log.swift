@@ -145,15 +145,17 @@ struct Log: Equatable, Sendable {
     /// The last few days in order, today included, also those with nothing in them.
     func lastDays(_ count: Int, before date: Date, calendar: Calendar = .current) -> [Day] {
         let today = calendar.startOfDay(for: date)
-        return (0..<count).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }.map { day($0, calendar: calendar) }
+        return (0..<count).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }
+            // Like the app, today has whatever a phone with a fast clock already put on tomorrow.
+            .map { $0 == today ? since($0, calendar: calendar) : day($0, calendar: calendar) }
     }
 
     /// Days from before the first entry aren't days without feeds.
     func hasStarted(by day: Day) -> Bool { days.last.map { $0.start <= day.start } ?? false }
 
-    /// A day's usual count. Today isn't over, so it doesn't pull this down.
+    /// A day's usual count. Today isn't over and the first day started late, so neither pulls this down.
     func average(_ count: KeyPath<Day, Int>, of days: [Day], today: Date, calendar: Calendar = .current) -> Double? {
-        let full = days.filter { hasStarted(by: $0) && $0.start < calendar.startOfDay(for: today) }
+        let full = days.filter { $0.start > self.days.last?.start ?? .distantFuture && $0.start < calendar.startOfDay(for: today) }
         return full.isEmpty ? nil : Double(full.reduce(0) { $0 + $1[keyPath: count] }) / Double(full.count)
     }
 

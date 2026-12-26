@@ -191,7 +191,9 @@ struct SettingsView: View {
         syncProblem = nil
         Task {
             if await !store.syncNow() {
-                syncProblem = store.syncWarning ?? "iCloud hasn’t answered yet. Everything is saved on this phone and keeps trying by itself."
+                syncProblem = store.syncWarning ?? (store.isSending
+                    ? "Saved on this phone, but not everything has reached iCloud yet. It keeps trying by itself."
+                    : "iCloud hasn’t answered yet. Everything is saved on this phone and keeps trying by itself.")
             }
         }
     }

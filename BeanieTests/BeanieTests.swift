@@ -37,12 +37,12 @@ struct LogTests {
 
     @Test func averagesOnlyFullDays() {
         func pees(_ day: Int, _ count: Int) -> [LogEntry] { (0..<count).map { LogEntry(kind: .pee, at: date(day, 1, $0), by: "") } }
-        // Nothing on the 25th, and nothing yet on the 22nd: only one of those counts.
+        // Nothing on the 25th counts; the 22nd, before there was a log, and the 23rd, when it started, don't.
         let log = Log(pees(23, 4) + pees(24, 5) + pees(26, 7), calendar: calendar)
         let days = log.lastDays(5, before: date(26, 12), calendar: calendar)
         #expect(days.map(\.diapers) == [0, 4, 5, 0, 7])
         #expect(days.map(log.hasStarted) == [false, true, true, true, true])
-        #expect(log.average(\.diapers, of: days, today: date(26, 12), calendar: calendar) == 3)
+        #expect(log.average(\.diapers, of: days, today: date(26, 12), calendar: calendar) == 2.5)
         #expect(log.average(\.diapers, of: [days[4]], today: date(26, 12), calendar: calendar) == nil)
     }
 
@@ -476,6 +476,11 @@ struct DraftTests {
         #expect(store.quickLog(.formula, amount: 60, at: .now - 3900) == "Saved Formula, 60 ml")
         #expect(store.log.entries.first?.amount == 2)
         #expect(store.answer(for: store.log.lastFeed, none: "").hasPrefix("Formula, 60 ml, 1 hour, 5 minutes ago, at "))
+        // Twice as much as last time, or a lot by itself, is asked about first.
+        #expect(!store.isUnusual(90, for: .formula))
+        #expect(store.isUnusual(125, for: .breastMilk))
+        #expect(!store.isUnusual(30, for: .left))
+        #expect(store.isUnusual(50, for: .left))
         for kind in [FeedKind.left, .right, .bothSides, .breastMilk, .formula] { #expect(kind.kind.isFeed) }
     }
 

@@ -70,6 +70,12 @@ final class Store {
     @ObservationIgnored private var imported: Set<String> = []
     /// Databases that have answered, one way or the other, since "Sync now".
     @ObservationIgnored private var answered: Set<String> = []
+    /// When something was last saved here that iCloud hasn't taken yet, by database.
+    private var unsent: [String: Date] {
+        didSet { defaults.set(unsent, forKey: "unsent") }
+    }
+    private var stores: [NSPersistentStore] { [privateStore, sharedStore].compactMap(\.self) }
+    var isSending: Bool { stores.contains { unsent[$0.identifier] != nil } }
     @ObservationIgnored private var knownBabies: Set<UUID> = []
     private var chosenBabyID: UUID?
 
@@ -88,6 +94,7 @@ final class Store {
         unit = defaults.string(forKey: "unit").flatMap(VolumeUnit.init) ?? .oz
         chosenBabyID = defaults.string(forKey: "babyID").flatMap(UUID.init)
         lastSynced = defaults.object(forKey: "lastSynced") as? Date
+        unsent = defaults.dictionary(forKey: "unsent") as? [String: Date] ?? [:]
         container = NSPersistentCloudKitContainer(name: "Beanie", managedObjectModel: Self.model)
 
         if inMemory {
@@ -192,7 +199,8 @@ final class Store {
         NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: NSObject())
         let deadline = Date.now + seconds
         while Date.now < deadline {
-            if [privateStore, sharedStore].allSatisfy({ $0.map { answered.contains($0.identifier) } ?? true }) { return failedSyncs.isEmpty }
+            if !failedSyncs.isEmpty, !answered.isEmpty { return false }
+            if !isSending, stores.allSatisfy({ answered.contains($0.identifier) }) { return true }
             try? await Task.sleep(for: .milliseconds(200))
         }
         return false
@@ -223,6 +231,8 @@ final class Store {
         if event.succeeded {
             failedSyncs.remove(kind)
             if event.type != .setup { lastSynced = .now }
+            // Something saved while this was already on its way goes with the next one.
+            if event.type == .export, let saved = unsent[event.storeIdentifier], saved <= event.startDate { unsent[event.storeIdentifier] = nil }
         } else {
             failedSyncs.insert(kind)
             Self.logger.error("Sync failed: \(event.error)")
@@ -442,7 +452,12 @@ final class Store {
     @discardableResult private func save() -> Bool {
         defer { reload() }
         do {
-            if context.hasChanges { try context.save() }
+            if context.hasChanges {
+                let changed = context.insertedObjects.union(context.updatedObjects).union(context.deletedObjects)
+                let databases = Set(changed.compactMap { $0.objectID.persistentStore?.identifier })
+                try context.save()
+                if feedsWidgets { for database in databases { unsent[database] = .now } }
+            }
             return true
         } catch {
             context.rollback()

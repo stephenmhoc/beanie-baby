@@ -33,14 +33,22 @@ struct LogAnyFeed: AppIntent {
         let store = Store.live
         let kind = feed.kind
         let unit = kind.isHandFed ? (store.unit == .oz ? "ounces" : "milliliters") : "minutes"
-        // Siri can mishear "15" as "50", but nobody nurses for five hours.
-        let most: Double = !kind.isHandFed ? 180 : store.unit == .oz ? 12 : 360
+        // "At nine" can become tonight, or yesterday morning.
+        if let time, !Self.isLikely(time) { self.time = try await $time.requestValue("When was that?") }
         var amount = if let amount { amount } else { try await $amount.requestValue("How many \(unit)?") }
-        if !(amount > 0 && amount <= most) { amount = try await $amount.requestValue("That doesn’t sound right. How many \(unit)?") }
-        guard amount > 0, amount <= most, time.map({ $0 <= .now + 60 }) ?? true,
-              let message = store.quickLog(kind, amount: amount, at: time ?? .now) else { throw Quick.Failure.notReady }
-        return .result(dialog: "\(message)")
+        if amount <= 0 { amount = try await $amount.requestValue("How many \(unit)?") }
+        guard amount > 0, time.map({ Self.isLikely($0) }) ?? true else { throw Quick.Failure.notReady }
+        // Fifteen and fifty sound alike.
+        if store.isUnusual(amount, for: kind) {
+            try await requestConfirmation(dialog: "\(kind.name), \(kind.text(amount, in: store.unit)). Is that right?")
+        }
+        guard let message = store.quickLog(kind, amount: amount, at: time ?? .now) else { throw Quick.Failure.notReady }
+        guard let time else { return .result(dialog: "\(message)") }
+        let day = Calendar.current.isDateInToday(time) ? "" : " yesterday"
+        return .result(dialog: "\(message), at \(time.formatted(date: .omitted, time: .shortened))\(day)")
     }
+
+    private static func isLikely(_ time: Date) -> Bool { time <= .now + 60 && time > .now - 86400 }
 }
 
 struct LastFeed: AppIntent {
@@ -77,7 +85,16 @@ extension Store {
     /// What the others logged a moment ago belongs in the answer, but nobody waits long for one.
     fileprivate static func fresh() async -> Store {
         _ = await live.syncNow(within: 3)
+        // What just arrived takes a moment to get from the database to the log.
+        try? await Task.sleep(for: .milliseconds(300))
+        live.refreshToday()
         return live
+    }
+
+    /// An amount worth asking about twice, in this phone's unit.
+    func isUnusual(_ amount: Double, for kind: Kind) -> Bool {
+        let most: Double = !kind.isHandFed ? 45 : unit == .oz ? 6 : 180
+        return amount > most || amount > 2 * kind.shown(log.lastAmount(kind, unit: unit), in: unit)
     }
 
     func answer(for entry: LogEntry?, none: String, now: Date = .now) -> String {

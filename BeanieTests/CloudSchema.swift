@@ -65,7 +65,8 @@ import Testing
     }
 }
 
-/// Also by hand, on a device signed in to iCloud: the sync button against the real thing. Only reads.
+/// Also by hand, on a device signed in to iCloud: the sync button against the real thing.
+/// Writes only to the made-up "Schema" log an earlier run may have left, and takes it back.
 @MainActor struct CloudSync {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["CLOUD_SCHEMA"] == "1"), .timeLimit(.minutes(2)))
     func syncsOnDemand() async throws {
@@ -78,5 +79,19 @@ import Testing
             #expect(worked)
             #expect(try #require(store.lastSynced) >= start)
         }
+
+        guard let baby = store.babies.first(where: { $0.name == "Schema" }) else { return }
+        store.choose(baby)
+        let entry = LogEntry(kind: .pee, at: .now, by: "Schema")
+        #expect(store.add(entry))
+        #expect(store.isSending)
+        let start = Date.now
+        let sent = await store.syncNow()
+        print("SYNC sending: \(sent), \(Date.now.timeIntervalSince(start)) s, still sending: \(store.isSending)")
+        #expect(sent && !store.isSending)
+        store.delete(entry.id)
+        let removed = await store.syncNow()
+        print("SYNC taken back: \(removed), still sending: \(store.isSending)")
+        #expect(removed && !store.isSending)
     }
 }
