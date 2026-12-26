@@ -37,6 +37,11 @@ final class Store {
     /// Goes up whenever anything changed, here or on another phone.
     private(set) var changes = 0
     private var hasAccount = true
+    /// When iCloud last took or gave something without trouble.
+    private(set) var lastSynced: Date? {
+        didSet { defaults.set(lastSynced, forKey: "lastSynced") }
+    }
+    private(set) var isSyncing = false
     /// Kinds of sync that failed last time they ran.
     private var failedSyncs: Set<String> = []
     var problem: String?
@@ -58,11 +63,13 @@ final class Store {
     @ObservationIgnored private var undoAction: (() -> Void)?
     @ObservationIgnored private var observers: [Task<Void, Never>] = []
     @ObservationIgnored private var willReload = false
-    /// Databases that have handed over what they had since launch.
-    /// Only the real log goes to the widgets.
+    /// The real log: in iCloud, and shown by the widgets.
     @ObservationIgnored private let feedsWidgets: Bool
     @ObservationIgnored private var published: Snapshot?
+    /// Databases that have handed over what they had since launch.
     @ObservationIgnored private var imported: Set<String> = []
+    /// Databases that have answered, one way or the other, since "Sync now".
+    @ObservationIgnored private var answered: Set<String> = []
     @ObservationIgnored private var knownBabies: Set<UUID> = []
     private var chosenBabyID: UUID?
 
@@ -80,6 +87,7 @@ final class Store {
         myName = defaults.string(forKey: "myName") ?? ""
         unit = defaults.string(forKey: "unit").flatMap(VolumeUnit.init) ?? .oz
         chosenBabyID = defaults.string(forKey: "babyID").flatMap(UUID.init)
+        lastSynced = defaults.object(forKey: "lastSynced") as? Date
         container = NSPersistentCloudKitContainer(name: "Beanie", managedObjectModel: Self.model)
 
         if inMemory {
@@ -164,6 +172,32 @@ final class Store {
         return failedSyncs.isEmpty ? nil : "Saved on this phone. Not synced yet."
     }
 
+    /// Asks iCloud right now for whatever the others logged, and hands over what's waiting here.
+    /// False when it didn't answer in time; it keeps trying by itself.
+    func syncNow(within seconds: Double = 15) async -> Bool {
+        guard feedsWidgets else {
+            lastSynced = .now
+            return true
+        }
+        guard !isSyncing else { return false }
+        isSyncing = true
+        defer { isSyncing = false }
+        await checkAccount()
+        guard hasAccount else { return false }
+
+        // Core Data has no "sync now", but it checks with iCloud whenever the app comes back to the front. So say it did.
+        // The sender is made up, which keeps UIKit's own listeners out of it. Closing and reopening the log instead
+        // can leave it not syncing at all: CloudKit takes its time to let go of it.
+        answered = []
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: NSObject())
+        let deadline = Date.now + seconds
+        while Date.now < deadline {
+            if [privateStore, sharedStore].allSatisfy({ $0.map { answered.contains($0.identifier) } ?? true }) { return failedSyncs.isEmpty }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return false
+    }
+
     private func watchCloud() {
         isCheckingCloud = babies.isEmpty
         observers.append(Task { [weak self] in
@@ -188,10 +222,12 @@ final class Store {
         let kind = "\(event.storeIdentifier) \(event.type.rawValue)"
         if event.succeeded {
             failedSyncs.remove(kind)
+            if event.type != .setup { lastSynced = .now }
         } else {
             failedSyncs.insert(kind)
             Self.logger.error("Sync failed: \(event.error)")
         }
+        if event.type == .import { answered.insert(event.storeIdentifier) }
         reload()
         // A log can be ours or shared with us. Until both have answered, starting another could split it in two.
         if event.type == .import, event.succeeded { imported.insert(event.storeIdentifier) }
@@ -294,11 +330,12 @@ final class Store {
         return true
     }
 
-    /// Logs from a widget, a control or Siri. No kind means the likely next feed. Nil when it couldn't.
-    func quickLog(_ kind: Kind?) -> String? {
+    /// Logs from a widget, a control or Siri. No kind means the likely next feed, no amount the same as last time,
+    /// and an amount is in this phone's unit. Nil when it couldn't.
+    func quickLog(_ kind: Kind?, amount: Double? = nil, at: Date = .now) -> String? {
         guard baby != nil else { return nil }
         let kind = kind ?? log.nextFeed
-        let entry = LogEntry(kind: kind, amount: kind.isFeed ? log.lastAmount(kind, unit: unit) : 0, at: .now, by: myName)
+        let entry = LogEntry(kind: kind, amount: kind.isFeed ? amount.map { kind.stored($0, in: unit) } ?? log.lastAmount(kind, unit: unit) : 0, at: at, by: myName)
         guard add(entry) else { return nil }
         // Usually nobody has the app open, so ask for the time to send it on to the others.
         let app = UIApplication.shared
@@ -360,7 +397,7 @@ final class Store {
         undoAction = undo
     }
 
-    private func describe(_ entry: LogEntry) -> String {
+    func describe(_ entry: LogEntry) -> String {
         [entry.kind.name, entry.amountText(in: unit)].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
@@ -448,9 +485,11 @@ final class Store {
     }
 
     private func publish() {
-        // Two or three days' worth: enough for today and the last of each.
         guard feedsWidgets else { return }
-        let snapshot = Snapshot(entries: log.entries.prefix(60).map { LogEntry(id: $0.id, kind: $0.kind, amount: $0.amount, at: $0.at, by: "") })
+        // Enough for the five-day widget, and for the last of each after a quiet spell.
+        let cutoff = Calendar.current.startOfDay(for: .now) - 5 * 86400
+        let recent = max(60, log.entries.count { $0.at >= cutoff })
+        let snapshot = Snapshot(entries: log.entries.prefix(recent).map { LogEntry(id: $0.id, kind: $0.kind, amount: $0.amount, at: $0.at, by: "") })
         guard snapshot != published ?? Snapshot.load() else { return }
         published = snapshot
         snapshot.save()

@@ -6,6 +6,7 @@ import WidgetKit
 struct BeanieWidgets: WidgetBundle {
     var body: some Widget {
         Glance()
+        Stats()
         FeedControl()
         PeeControl()
         PoopControl()
@@ -24,8 +25,22 @@ struct Glance: Widget {
     }
 }
 
+struct Stats: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "stats", provider: Moments(isDaily: true)) { moment in
+            StatsView(moment: moment).containerBackground(.card, for: .widget)
+        }
+        .configurationDisplayName("Last 5 days")
+        .description("Feeds and diapers for each day, and how many there usually are.")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
 /// The app reloads this whenever the log changes; in between, only "2h ago" moves on.
 struct Moments: TimelineProvider {
+    /// Nothing that says "2h ago", so it only moves on at midnight.
+    var isDaily = false
+
     func placeholder(in context: Context) -> Moment { Moment(date: .now, log: Self.example) }
 
     func getSnapshot(in context: Context, completion: @escaping (Moment) -> Void) {
@@ -36,8 +51,8 @@ struct Moments: TimelineProvider {
         let snapshot = Snapshot.load()
         let now = Date.now
         // Each minute while it matters most, then every ten, and on the dot at midnight, when the counts start again.
-        var dates = (Array(0..<60) + Array(stride(from: 60, through: 480, by: 10))).map { now + Double($0) * 60 }
-        if let midnight = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now)), midnight < dates.last! {
+        var dates = isDaily ? [now] : (Array(0..<60) + Array(stride(from: 60, through: 480, by: 10))).map { now + Double($0) * 60 }
+        if let midnight = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now)), isDaily || midnight < dates.last! {
             dates = (dates + [midnight]).sorted()
         }
         completion(Timeline(entries: dates.map { moment($0, snapshot) }, policy: .atEnd))
@@ -48,7 +63,13 @@ struct Moments: TimelineProvider {
     }
 
     private static var example: Log {
-        Log([LogEntry(kind: .left, amount: 15, at: .now - 2 * 3600, by: ""), LogEntry(kind: .pee, at: .now - 5400, by: "")])
+        var entries = [LogEntry(kind: .left, amount: 15, at: .now - 2 * 3600, by: ""), LogEntry(kind: .pee, at: .now - 5400, by: "")]
+        for day in 1...4 {
+            let start = Date.now - Double(day) * 86400
+            for second in 0..<(7 + day % 3) { entries.append(LogEntry(kind: .left, amount: 15, at: start + Double(second), by: "")) }
+            for second in 0..<(5 + day % 2) { entries.append(LogEntry(kind: .pee, at: start + Double(second), by: "")) }
+        }
+        return Log(entries)
     }
 }
 

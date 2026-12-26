@@ -12,10 +12,6 @@ struct TodayView: View {
             let day = log.since(store.today)
             ScrollViewReader { scroll in
                 List {
-                    if let date = Calendar.current.date(byAdding: .day, value: -1, to: store.today),
-                       case let yesterday = log.day(date), !yesterday.entries.isEmpty {
-                        Section { row(for: yesterday) }
-                    }
                     Section {
                         if day.entries.isEmpty {
                             Text("Nothing yet today")
@@ -27,11 +23,12 @@ struct TodayView: View {
                             entries(of: day)
                         }
                     }
+                    if let date = Calendar.current.date(byAdding: .day, value: -1, to: store.today),
+                       case let yesterday = log.day(date), !yesterday.entries.isEmpty {
+                        Section { row(for: yesterday) }
+                    }
                 }
-                .defaultScrollAnchor(.bottom, for: .initialOffset)
-                // The latest is at the bottom, next to the buttons: start there, and go to whatever was logged here.
-                // What others log arrives without moving the list under anybody's finger.
-                .onAppear { if let latest = day.entries.first { scroll.scrollTo(latest.id, anchor: .bottom) } }
+                // Back up to whatever was logged here. What others log doesn't pull the list away from anybody.
                 .onChange(of: store.lastAdded) { if let id = store.lastAdded { withAnimation { scroll.scrollTo(id) } } }
             }
             // Another baby's log starts at its own latest.
@@ -144,7 +141,7 @@ struct TodayView: View {
     }
 
     private func entries(of day: Day) -> some View {
-        ForEach(day.oldestFirst) { entry in
+        ForEach(day.entries) { entry in
             Button { edit(entry) } label: { EntryRow(entry: entry) }
                 .buttonStyle(.plain)
                 .listRowInsets(.init(top: 0, leading: 14, bottom: 0, trailing: 16))

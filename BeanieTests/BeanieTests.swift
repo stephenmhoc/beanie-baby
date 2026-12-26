@@ -25,8 +25,25 @@ struct LogTests {
         ], calendar: calendar)
         #expect(log.days.map(\.feeds) == [1, 1])
         #expect(log.days.map(\.diapers) == [2, 0])
-        #expect(log.days[0].oldestFirst.map(\.kind) == [.handFed, .both, .pee])
+        #expect(log.days[0].entries.map(\.kind) == [.pee, .both, .handFed])
         #expect(log.day(date(24, 12), calendar: calendar).entries.isEmpty)
+    }
+
+    @Test func guideSpeaksThisPhonesUnit() {
+        #expect(FeedingGuide.ages.map { $0.each(.oz) } == ["2–10 ml", "5–15 ml", "1 oz", "1–2 oz", "2–3 oz", "3–4 oz", "3–4 oz"])
+        #expect(FeedingGuide.ages.map { $0.each(.ml) } == ["2–10 ml", "5–15 ml", "30 ml", "30–60 ml", "60–90 ml", "90–120 ml", "90–120 ml"])
+        #expect(FeedingGuide.ages.compactMap { $0.total(.oz) } == ["10–20 oz a day", "15–25 oz a day", "24–30 oz a day"])
+    }
+
+    @Test func averagesOnlyFullDays() {
+        func pees(_ day: Int, _ count: Int) -> [LogEntry] { (0..<count).map { LogEntry(kind: .pee, at: date(day, 1, $0), by: "") } }
+        // Nothing on the 25th, and nothing yet on the 22nd: only one of those counts.
+        let log = Log(pees(23, 4) + pees(24, 5) + pees(26, 7), calendar: calendar)
+        let days = log.lastDays(5, before: date(26, 12), calendar: calendar)
+        #expect(days.map(\.diapers) == [0, 4, 5, 0, 7])
+        #expect(days.map(log.hasStarted) == [false, true, true, true, true])
+        #expect(log.average(\.diapers, of: days, today: date(26, 12), calendar: calendar) == 3)
+        #expect(log.average(\.diapers, of: [days[4]], today: date(26, 12), calendar: calendar) == nil)
     }
 
     @Test func offersTheOtherSideAndTheSameAmount() {
@@ -453,6 +470,15 @@ struct DraftTests {
         #expect(store.logTitle == "Baby’s log")
     }
 
+    @Test func logsAndAnswersForSiri() {
+        store.unit = .ml
+        #expect(store.answer(for: store.log.lastFeed, none: "No feeds yet.") == "No feeds yet.")
+        #expect(store.quickLog(.formula, amount: 60, at: .now - 3900) == "Saved Formula, 60 ml")
+        #expect(store.log.entries.first?.amount == 2)
+        #expect(store.answer(for: store.log.lastFeed, none: "").hasPrefix("Formula, 60 ml, 1 hour, 5 minutes ago, at "))
+        for kind in [FeedKind.left, .right, .bothSides, .breastMilk, .formula] { #expect(kind.kind.isFeed) }
+    }
+
     @Test func keepsEachBabysLogApart() {
         store.add(LogEntry(kind: .pee, at: .now, by: "Mom"))
         store.start(babyName: "Poppy")
@@ -476,5 +502,22 @@ struct DraftTests {
         renderer.scale = 2
         let png = try #require(renderer.uiImage?.pngData())
         Attachment.record(png, named: "widget \(widget.name) \(scheme).png")
+    }
+
+    @Test(arguments: [("small", WidgetFamily.systemSmall, 170.0), ("medium", .systemMedium, 364)], [ColorScheme.light, .dark])
+    func drawsStats(widget: (name: String, family: WidgetFamily, width: Double), scheme: ColorScheme) throws {
+        let noon = Calendar.current.startOfDay(for: .now) + 12 * 3600
+        let log = Log(zip([3, 2, 1, 0], [(2, 1), (9, 6), (12, 8), (5, 3)]).flatMap { back, count in
+            (0..<count.0).map { LogEntry(kind: .left, amount: 15, at: noon - Double(back) * 86400 + Double($0), by: "") }
+                + (0..<count.1).map { LogEntry(kind: .pee, at: noon - Double(back) * 86400 + Double($0), by: "") }
+        })
+        let renderer = ImageRenderer(content: StatsView(moment: Moment(date: noon, log: log), family: widget.family)
+            .padding(16)
+            .frame(width: widget.width, height: 170)
+            .background(.card)
+            .environment(\.colorScheme, scheme))
+        renderer.scale = 2
+        let png = try #require(renderer.uiImage?.pngData())
+        Attachment.record(png, named: "stats \(widget.name) \(scheme).png")
     }
 }

@@ -15,6 +15,8 @@ struct SettingsView: View {
     @State private var loadedName = ""
     @State private var isWorking = false
     @State private var problem: String?
+    @State private var syncProblem: String?
+    @State private var showsGuide = false
 
     var body: some View {
         @Bindable var store = store
@@ -46,6 +48,8 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("Who’s helping").font(.title3.weight(.heavy)).foregroundStyle(.ink).textCase(nil)
+                } footer: {
+                    Text(footnote).fontWeight(.medium)
                 }
                 .font(.body.bold())
                 .fontDesign(.rounded)
@@ -55,6 +59,27 @@ struct SettingsView: View {
                         .font(.body.bold())
                         .fontDesign(.rounded)
                 }
+                .listRowBackground(Color.card)
+                Section {
+                    Button(action: sync) {
+                        HStack {
+                            Text("Sync now").bold().foregroundStyle(.ink)
+                            Spacer()
+                            if store.isSyncing {
+                                ProgressView()
+                            } else {
+                                TimelineView(.everyMinute) { timeline in
+                                    Text(store.lastSynced.map { "Synced \($0.ago(from: max(timeline.date, .now)))" } ?? "Not synced yet").foregroundStyle(.quiet)
+                                }
+                            }
+                        }
+                    }
+                    .disabled(store.isSyncing || isWorking)
+                    NavigationLink("Siri") { SiriView() }.bold()
+                } footer: {
+                    if let syncProblem { Text(syncProblem) }
+                }
+                .fontDesign(.rounded)
                 .listRowBackground(Color.card)
                 // Only for a stray second log. The one log people rely on has no such button.
                 if store.babies.count > 1 {
@@ -75,23 +100,31 @@ struct SettingsView: View {
             .background(.ground)
             .navigationTitle("Settings")
             .toolbarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() } }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Feeding guide", systemImage: "info") { showsGuide = true }
+                }
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+            }
+            .sheet(isPresented: $showsGuide) { FeedingGuide() }
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 14) {
-                    Text(footnote)
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(problem == nil ? .quiet : .ink)
-                        .multilineTextAlignment(.center)
+                    if let problem {
+                        Text(problem).font(.callout.weight(.medium)).multilineTextAlignment(.center)
+                    }
                     if !store.isGuest {
                         Button(action: send) {
                             if isWorking { ProgressView().tint(.white) } else { Text("Send an invite link") }
                         }
                         .buttonStyle(BigButton())
-                        .disabled(isWorking)
+                        .disabled(isWorking || store.isSyncing)
                     }
                 }
-                .padding(16)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.ground)
             }
         }
         .fontDesign(.rounded)
@@ -134,8 +167,7 @@ struct SettingsView: View {
     }
 
     private var footnote: String {
-        if let problem { return problem }
-        return store.isGuest
+        store.isGuest
             ? "Only the person who started this log can invite others."
             : "They tap your link and they’re in. It works with the Apple Account already on their iPhone. Each link is for one person."
     }
@@ -151,6 +183,16 @@ struct SettingsView: View {
                 problem = Self.explain(error)
             }
             isWorking = false
+        }
+    }
+
+    private func sync() {
+        saveNames()
+        syncProblem = nil
+        Task {
+            if await !store.syncNow() {
+                syncProblem = store.syncWarning ?? "iCloud hasn’t answered yet. Everything is saved on this phone and keeps trying by itself."
+            }
         }
     }
 

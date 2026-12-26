@@ -64,3 +64,19 @@ import Testing
         print("SCHEMA PASS sharing, one-time link made:", saved.oneTimeURL(for: guest.participantID) != nil)
     }
 }
+
+/// Also by hand, on a device signed in to iCloud: the sync button against the real thing. Only reads.
+@MainActor struct CloudSync {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["CLOUD_SCHEMA"] == "1"), .timeLimit(.minutes(2)))
+    func syncsOnDemand() async throws {
+        let store = Store(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        for round in 1...3 {
+            try await Task.sleep(for: .seconds(4))
+            let start = Date.now
+            let worked = await store.syncNow()
+            print("SYNC round \(round): \(worked), \(Date.now.timeIntervalSince(start)) s, \(store.babies.count) logs, \(store.syncWarning ?? "no warning")")
+            #expect(worked)
+            #expect(try #require(store.lastSynced) >= start)
+        }
+    }
+}

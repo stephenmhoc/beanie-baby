@@ -105,8 +105,6 @@ struct Day: Identifiable, Equatable, Sendable {
     /// Nursing and a syringe at the very same time are one feed.
     var feeds: Int { Set(entries.filter(\.kind.isFeed).map(\.at)).count }
     var diapers: Int { entries.count { !$0.kind.isFeed } }
-    /// The order it happened in, for reading down the screen.
-    var oldestFirst: [LogEntry] { entries.reversed() }
 
     func title(today: Date, calendar: Calendar = .current) -> String {
         let days = calendar.dateComponents([.day], from: start, to: calendar.startOfDay(for: today)).day ?? 0
@@ -142,6 +140,21 @@ struct Log: Equatable, Sendable {
     func since(_ date: Date, calendar: Calendar = .current) -> Day {
         let start = calendar.startOfDay(for: date)
         return Day(start: start, entries: entries.filter { $0.at >= start })
+    }
+
+    /// The last few days in order, today included, also those with nothing in them.
+    func lastDays(_ count: Int, before date: Date, calendar: Calendar = .current) -> [Day] {
+        let today = calendar.startOfDay(for: date)
+        return (0..<count).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }.map { day($0, calendar: calendar) }
+    }
+
+    /// Days from before the first entry aren't days without feeds.
+    func hasStarted(by day: Day) -> Bool { days.last.map { $0.start <= day.start } ?? false }
+
+    /// A day's usual count. Today isn't over, so it doesn't pull this down.
+    func average(_ count: KeyPath<Day, Int>, of days: [Day], today: Date, calendar: Calendar = .current) -> Double? {
+        let full = days.filter { hasStarted(by: $0) && $0.start < calendar.startOfDay(for: today) }
+        return full.isEmpty ? nil : Double(full.reduce(0) { $0 + $1[keyPath: count] }) / Double(full.count)
     }
 
     /// Whether this was probably logged already, here or by an earlier import.

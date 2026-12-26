@@ -41,9 +41,9 @@ final class BeanieUITests: XCTestCase {
         XCTAssert(app.staticTexts["Saved Poop"].waitForNonExistence(timeout: 5))
 
         // Fix the feed: it was hand fed.
-        // It's the latest, so it's the last one, and on screen without scrolling.
+        // It's the latest, so it's on top.
         let rights = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Right'"))
-        let latest = rights.element(boundBy: rights.count - 1)
+        let latest = rights.firstMatch
         XCTAssert(latest.isHittable)
         latest.tap()
         XCTAssert(app.staticTexts["Edit feed"].waitForExistence(timeout: 5))
@@ -64,6 +64,19 @@ final class BeanieUITests: XCTestCase {
         app.buttons["Settings"].tap()
         XCTAssert(app.buttons["Send an invite link"].waitForExistence(timeout: 5))
         capture("7 settings")
+        app.buttons["Siri"].tap()
+        XCTAssert(app.staticTexts["“Log pee in Beanie”"].waitForExistence(timeout: 5))
+        capture("7 siri")
+        app.navigationBars["Hey Siri…"].buttons.firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sync now'")).firstMatch.tap()
+        XCTAssert(app.buttons["Sync now, Synced just now"].waitForExistence(timeout: 5))
+        app.buttons["Feeding guide"].tap()
+        XCTAssert(app.staticTexts["How much at a feed"].waitForExistence(timeout: 5))
+        capture("16 guide")
+        app.swipeUp(velocity: .fast)
+        app.swipeUp(velocity: .fast)
+        XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Cleveland Clinic'")).firstMatch.waitForExistence(timeout: 5))
+        capture("17 guide end")
     }
 
     func testOpensAtTheLatestEntry() {
@@ -71,7 +84,7 @@ final class BeanieUITests: XCTestCase {
         // The latest feed in the sample is a left; the very latest entry is a pee.
         let pees = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Pee'"))
         XCTAssert(pees.firstMatch.waitForExistence(timeout: 10))
-        XCTAssert(pees.element(boundBy: pees.count - 1).isHittable)
+        XCTAssert(pees.firstMatch.isHittable)
         capture("12 busy")
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Formula'")).firstMatch.isHittable)
     }
