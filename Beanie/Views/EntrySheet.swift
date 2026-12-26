@@ -42,7 +42,17 @@ struct Draft: Identifiable, Equatable {
         amount = max(step, (up ? (steps + 0.01).rounded(.down) + 1 : (steps - 0.01).rounded(.up) - 1) * step)
     }
 
-    mutating func pick(_ new: Kind, log: Log) {
+    mutating func pick(_ picked: Kind, log: Log) {
+        // "Hand fed" stands for whichever milk it was last time, until the other is picked.
+        if picked == .handFed, kind?.isHandFed == true { return }
+        let new: Kind = switch (kind, picked) {
+        case (_, .handFed): log.nextMilk
+        // Left and right each go on and off, as long as one stays on.
+        case (.left, .right), (.right, .left): .bothSides
+        case (.bothSides, .left): .right
+        case (.bothSides, .right): .left
+        default: picked
+        }
         // Minutes and ounces don't convert, so changing between them starts from last time.
         if let kind, kind.isNursing != new.isNursing { amount = new.shown(log.lastAmount(new, unit: unit), in: unit) }
         kind = new
@@ -81,7 +91,8 @@ struct EntrySheet: View {
             VStack(spacing: 18) {
                 header
                 if draft.isFeed {
-                    kinds(Kind.feeds, height: 88)
+                    kinds([.left, .right, .handFed], height: 88)
+                    if draft.kind?.isHandFed == true { milks }
                     amount
                     time
                     saveButton
@@ -135,11 +146,11 @@ struct EntrySheet: View {
     private func kinds(_ kinds: [Kind], height: CGFloat) -> some View {
         HStack(spacing: 8) {
             ForEach(kinds, id: \.self) { kind in
-                let isOn = draft.kind == kind
+                let isOn = draft.kind == kind || (kind == .handFed && draft.kind?.isHandFed == true) || (kind.isNursing && draft.kind == .bothSides)
                 Button { draft.pick(kind, log: store.log) } label: {
                     VStack(spacing: 4) {
                         KindIcon(kind: kind, size: 30)
-                        Text(kind == .bothSides ? "Both" : kind.name).font(.body.weight(.heavy))
+                        Text(kind.name).font(.body.weight(.heavy))
                     }
                 }
                 .buttonStyle(Chip(isOn: isOn, onFill: draft.isFeed ? .feed : .diaper, onInk: draft.isFeed ? .white : .onDiaper, height: height, radius: 24))
@@ -147,6 +158,17 @@ struct EntrySheet: View {
             }
         }
         .sensoryFeedback(.selection, trigger: draft.kind)
+    }
+
+    private var milks: some View {
+        HStack(spacing: 8) {
+            ForEach(Kind.milks, id: \.self) { milk in
+                Button(milk.name) { draft.pick(milk, log: store.log) }
+                    .buttonStyle(Chip(isOn: draft.kind == milk))
+                    .accessibilityAddTraits(draft.kind == milk ? .isSelected : [])
+            }
+        }
+        .font(.body.weight(.heavy))
     }
 
     @ViewBuilder private var amount: some View {

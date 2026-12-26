@@ -47,11 +47,14 @@ final class BeanieUITests: XCTestCase {
         XCTAssert(latest.isHittable)
         latest.tap()
         XCTAssert(app.staticTexts["Edit feed"].waitForExistence(timeout: 5))
+        app.buttons["Left"].tap()
+        capture("5 both")
         app.buttons["Hand fed"].tap()
+        app.buttons["Formula"].tap()
         app.buttons["3 oz"].tap()
         capture("5 edit")
         app.buttons["Save"].tap()
-        XCTAssert(app.staticTexts["Changed to Hand fed, 3 oz"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts["Changed to Formula, 3 oz"].waitForExistence(timeout: 5))
 
         app.buttons["Days"].tap()
         XCTAssert(app.staticTexts["Days"].waitForExistence(timeout: 5))
@@ -70,7 +73,7 @@ final class BeanieUITests: XCTestCase {
         XCTAssert(pees.firstMatch.waitForExistence(timeout: 10))
         XCTAssert(pees.element(boundBy: pees.count - 1).isHittable)
         capture("12 busy")
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hand fed, 2 oz'")).firstMatch.isHittable)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Formula'")).firstMatch.isHittable)
     }
 
     func testImportsANote() {
@@ -89,6 +92,7 @@ final class BeanieUITests: XCTestCase {
         // The attempt is there, but not picked.
         XCTAssert(app.buttons["Import 3 entries"].waitForExistence(timeout: 5))
         XCTAssert(app.staticTexts["5:00pm: home"].exists)
+        app.buttons["Breast milk"].tap()
         capture("14 check")
         app.buttons["Import 3 entries"].tap()
         XCTAssert(app.staticTexts["Imported 3 entries"].waitForExistence(timeout: 5))
@@ -126,7 +130,7 @@ final class BeanieUITests: XCTestCase {
         app.buttons["10 ml"].tap()
         capture("10 ml")
         app.buttons["Save"].tap()
-        XCTAssert(app.staticTexts["Saved Hand fed, 10 ml"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts["Saved Breast milk, 10 ml"].waitForExistence(timeout: 5))
         capture("11 first entry")
     }
 }

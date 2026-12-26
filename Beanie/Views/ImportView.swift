@@ -7,6 +7,8 @@ struct ImportView: View {
     @State private var note = ""
     @State private var reading: NoteReader?
     @State private var picked: Set<UUID> = []
+    /// What a plain "hand fed" in the note was. Stays "hand fed" until someone says.
+    @State private var milk = Kind.handFed
 
     var body: some View {
         Group {
@@ -54,6 +56,15 @@ struct ImportView: View {
 
     private func review(_ reading: NoteReader) -> some View {
         List {
+            if reading.found.contains(where: { $0.entry.kind == .handFed }) {
+                Section {
+                    Picker("Hand fed was", selection: $milk) {
+                        ForEach(Kind.milks, id: \.self) { Text($0.name) }
+                        Text("Not sure").tag(Kind.handFed)
+                    }
+                    .pickerStyle(.segmented)
+                } header: { Text("What was hand fed?") }
+            }
             ForEach(Dictionary(grouping: reading.found) { Calendar.current.startOfDay(for: $0.entry.at) }.sorted { $0.key < $1.key }, id: \.key) { day, found in
                 Section(day.formatted(.dateTime.weekday(.wide).month().day())) {
                     ForEach(found) { row($0) }
@@ -69,7 +80,7 @@ struct ImportView: View {
         .scrollContentBackground(.hidden)
         .safeAreaInset(edge: .bottom) {
             Button(picked.count == 1 ? "Import 1 entry" : "Import \(picked.count) entries") {
-                if store.add(imported: reading.found.filter { picked.contains($0.id) }.map(\.entry)) { onDone() }
+                if store.add(imported: reading.found.filter { picked.contains($0.id) }.map { named($0.entry) }) { onDone() }
             }
             .buttonStyle(BigButton())
             .disabled(picked.isEmpty)
@@ -79,7 +90,7 @@ struct ImportView: View {
 
     private func row(_ found: NoteReader.Found) -> some View {
         let isOn = picked.contains(found.id)
-        let entry = found.entry
+        let entry = named(found.entry)
         return Button { picked.formSymmetricDifference([found.id]) } label: {
             HStack(spacing: 12) {
                 Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
@@ -100,6 +111,12 @@ struct ImportView: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    private func named(_ entry: LogEntry) -> LogEntry {
+        var entry = entry
+        if entry.kind == .handFed { entry.kind = milk }
+        return entry
     }
 
     private func remark(on found: NoteReader.Found) -> String? {

@@ -146,10 +146,11 @@ struct NoteReader {
         var rest = text
         var hand: LogEntry?
         let measured = text.firstMatch(of: /(\d*\.?\d+)\s*(ml|cc|oz)\b/)
-        let byHand = /\bby hand\b|\bhand[\s-]*(feed|feeding|fed)\b|\bbottles?\b|\bsyringe\b|\bformula\b/
+        let byHand = /\bby hand\b|\bhand[\s-]*(feed|feeding|fed)\b|\bbottles?\b|\bsyringe\b|\bformula\b|\bbreast\s*milk\b|\bpumped\b|\bexpressed\b|\bcolostrum\b/
         if measured != nil || text.contains(byHand) {
             let amount = measured.flatMap { match in Double(match.1).map { Kind.handFed.stored($0, in: match.2 == "oz" ? .oz : .ml) } }
-            hand = LogEntry(kind: .handFed, amount: amount ?? 0, at: when.start, by: "")
+            let milk: Kind = text.contains(/\bformula\b/) ? .formula : text.contains(/\bbreast\s*milk\b|\bpumped\b|\bexpressed\b|\bcolostrum\b/) ? .breastMilk : .handFed
+            hand = LogEntry(kind: milk, amount: amount ?? 0, at: when.start, by: "")
             rest = rest.replacing(byHand, with: " ")
         }
 

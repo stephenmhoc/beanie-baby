@@ -2,13 +2,17 @@ import Foundation
 
 /// What was logged. Raw values are stored and synced: never rename them.
 enum Kind: String, CaseIterable, Codable, Sendable {
-    case left, right, bothSides, handFed, pee, poop, both
+    case left, right, bothSides, breastMilk, formula, pee, poop, both
+    /// By bottle or syringe, from before the milk was asked for or a note that doesn't say.
+    case handFed
 
-    static let feeds: [Kind] = [.left, .right, .bothSides, .handFed]
+    static let nursing: [Kind] = [.left, .right, .bothSides]
+    static let milks: [Kind] = [.breastMilk, .formula]
     static let diapers: [Kind] = [.pee, .poop, .both]
 
-    var isFeed: Bool { Kind.feeds.contains(self) }
-    var isNursing: Bool { self == .left || self == .right || self == .bothSides }
+    var isFeed: Bool { isNursing || isHandFed }
+    var isNursing: Bool { Kind.nursing.contains(self) }
+    var isHandFed: Bool { Kind.milks.contains(self) || self == .handFed }
 
     var name: String {
         switch self {
@@ -16,6 +20,8 @@ enum Kind: String, CaseIterable, Codable, Sendable {
         case .right: "Right"
         case .bothSides: "Both sides"
         case .handFed: "Hand fed"
+        case .breastMilk: "Breast milk"
+        case .formula: "Formula"
         case .pee: "Pee"
         case .poop: "Poop"
         case .both: "Both"
@@ -23,26 +29,26 @@ enum Kind: String, CaseIterable, Codable, Sendable {
     }
 
     /// What entries store: minutes for nursing, ounces for hand feeding.
-    func usualAmount(_ unit: VolumeUnit) -> Double { self == .handFed ? stored(unit.usualAmount, in: unit) : 15 }
+    func usualAmount(_ unit: VolumeUnit) -> Double { isHandFed ? stored(unit.usualAmount, in: unit) : 15 }
 
     // What the screens show: minutes, or this phone's choice of ounces or millilitres.
 
-    func step(_ unit: VolumeUnit) -> Double { self == .handFed ? unit.step : 1 }
-    func quickAmounts(_ unit: VolumeUnit) -> [Double] { self == .handFed ? unit.quickAmounts : [5, 10, 15, 20, 30] }
+    func step(_ unit: VolumeUnit) -> Double { isHandFed ? unit.step : 1 }
+    func quickAmounts(_ unit: VolumeUnit) -> [Double] { isHandFed ? unit.quickAmounts : [5, 10, 15, 20, 30] }
 
     func shown(_ stored: Double, in unit: VolumeUnit) -> Double {
-        self == .handFed && unit == .ml ? (stored * VolumeUnit.mlPerOunce * 10).rounded() / 10 : stored
+        isHandFed && unit == .ml ? (stored * VolumeUnit.mlPerOunce * 10).rounded() / 10 : stored
     }
 
     func stored(_ shown: Double, in unit: VolumeUnit) -> Double {
-        self == .handFed && unit == .ml ? shown / VolumeUnit.mlPerOunce : shown
+        isHandFed && unit == .ml ? shown / VolumeUnit.mlPerOunce : shown
     }
 
     /// Takes an amount as shown, not as stored.
     func text(_ shown: Double, in unit: VolumeUnit) -> String {
         guard isFeed, shown > 0 else { return "" }
         // A few millilitres are hundredths of an ounce, and mustn't read as none.
-        return shown.formatted(.number.precision(.fractionLength(0...(shown < 1 ? 2 : 1)))) + (self == .handFed ? " \(unit.rawValue)" : " min")
+        return shown.formatted(.number.precision(.fractionLength(0...(shown < 1 ? 2 : 1)))) + (isHandFed ? " \(unit.rawValue)" : " min")
     }
 }
 
@@ -138,7 +144,7 @@ struct Log: Equatable, Sendable {
     /// Whether this was probably logged already, here or by an earlier import.
     func hasLike(_ entry: LogEntry) -> Bool {
         entries.contains {
-            $0.id == entry.id || (($0.kind == entry.kind || $0.kind.isNursing && entry.kind.isNursing) && abs($0.at.timeIntervalSince(entry.at)) < 10 * 60)
+            $0.id == entry.id || (($0.kind == entry.kind || $0.kind.isNursing && entry.kind.isNursing || $0.kind.isHandFed && entry.kind.isHandFed) && abs($0.at.timeIntervalSince(entry.at)) < 10 * 60)
         }
     }
 
@@ -149,12 +155,18 @@ struct Log: Equatable, Sendable {
     var nextSide: Kind { entries.first { $0.kind.isNursing }?.kind == .left ? .right : .left }
 
     /// What to offer for a new feed: another bottle after a bottle, both sides after both, or the other side.
-    var nextFeed: Kind { lastFeed.flatMap { [.handFed, .bothSides].contains($0.kind) ? $0.kind : nil } ?? nextSide }
+    var nextFeed: Kind {
+        guard let last = lastFeed?.kind else { return nextSide }
+        return last.isHandFed ? nextMilk : last == .bothSides ? .bothSides : nextSide
+    }
 
-    /// The amount to offer: the same as last time. Left and right share one duration.
+    /// The same milk as last time.
+    var nextMilk: Kind { entries.first { Kind.milks.contains($0.kind) }?.kind ?? .breastMilk }
+
+    /// The amount to offer: the same as last time. Left and right share one duration, and both milks one amount.
     func lastAmount(_ kind: Kind, unit: VolumeUnit = .oz) -> Double {
         let sides: [Kind] = [.left, .right]
-        let last = entries.first { sides.contains(kind) ? sides.contains($0.kind) : $0.kind == kind }
+        let last = entries.first { sides.contains(kind) ? sides.contains($0.kind) : kind.isHandFed ? $0.kind.isHandFed : $0.kind == kind }
         return last.flatMap { $0.amount > 0 ? $0.amount : nil } ?? kind.usualAmount(unit)
     }
 }

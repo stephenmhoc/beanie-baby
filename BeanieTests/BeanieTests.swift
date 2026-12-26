@@ -95,6 +95,8 @@ struct NoteTests {
         expect("8:25pm: breast, both sides. Burped after.", .bothSides, 0, date(24, 20, 25))
         expect("5:00pm: 3ml hand fed", .handFed, 0.1, date(24, 17))
         expect("6pm bottle 2 oz", .handFed, 2, date(24, 18))
+        expect("6pm: 2 oz formula", .formula, 2, date(24, 18))
+        expect("6pm: 2oz pumped breast milk by hand", .breastMilk, 2, date(24, 18))
     }
 
     @Test func splitsNursingFromTheSyringeButCountsOneFeed() {
@@ -165,8 +167,44 @@ struct DraftTests {
     @Test func offersAnotherBottleAfterABottle() {
         let log = Log([LogEntry(kind: .left, amount: 12, at: date(26, 1), by: "Mom"), LogEntry(kind: .handFed, amount: 3, at: date(26, 3), by: "Dad")])
         let draft = Draft.newFeed(after: log, unit: .ml)
-        #expect(draft.kind == .handFed)
+        // The note or older build that logged it didn't say which milk.
+        #expect(draft.kind == .breastMilk)
         #expect(draft.amount == 90)
+    }
+
+    @Test func leftAndRightTogetherAreBothSides() {
+        var draft = Draft(editing: LogEntry(kind: .left, amount: 20, at: .now, by: "Mom"), unit: .oz)
+        func tap(_ kind: Kind) -> Kind? {
+            draft.pick(kind, log: Log())
+            return draft.kind
+        }
+        #expect(tap(.left) == .left)
+        #expect(tap(.right) == .bothSides)
+        #expect(tap(.left) == .right)
+        #expect(tap(.right) == .right)
+        #expect(tap(.left) == .bothSides)
+        #expect(tap(.right) == .left)
+        #expect(draft.amount == 20)
+        #expect(tap(.handFed) == .breastMilk)
+        #expect(tap(.right) == .right)
+    }
+
+    @Test func remembersTheMilk() {
+        let log = Log([LogEntry(kind: .formula, amount: 2.5, at: date(26, 1), by: "Dad"), LogEntry(kind: .left, amount: 12, at: date(26, 3), by: "Mom")])
+        var draft = Draft.newFeed(after: log, unit: .oz)
+        #expect(draft.kind == .right)
+        draft.pick(.handFed, log: log)
+        #expect(draft.kind == .formula)
+        #expect(draft.amount == 2.5)
+        draft.amount = 3
+        draft.pick(.breastMilk, log: log)
+        draft.pick(.handFed, log: log)
+        #expect(draft.kind == .breastMilk)
+        #expect(draft.amount == 3)
+
+        // An entry that never said keeps not saying, until somebody does.
+        let old = LogEntry(kind: .handFed, amount: 2, at: date(26, 1), by: "Dad")
+        #expect(Draft(editing: old, unit: .oz).entry(by: "Mom") == old)
     }
 
     @Test func theClockMeansTheLastTimeItSaidThat() {
