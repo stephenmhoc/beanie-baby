@@ -27,31 +27,48 @@ struct NoteReader {
     private let calendar: Calendar
     private var day: Date?
     private var previous: Date?
+    private struct Twin: Hashable { let kind: Kind, at: Date }
+    private var twins: [Twin: Int] = [:]
 
     init(_ note: String, now: Date = .now, calendar: Calendar = .current) {
         self.now = now
         self.calendar = calendar
-        for line in note.split(whereSeparator: \.isNewline).map({ $0.trimmingCharacters(in: .whitespaces) }) where !line.isEmpty {
-            if let date = date(line) {
+        for raw in note.split(whereSeparator: \.isNewline) {
+            // Notes copies its list dashes and checkboxes along.
+            var line = raw.replacing(/^[-–—•*·▪◦☐☑✓✔\s]+/, with: "").trimmingCharacters(in: .whitespaces)
+            if let (date, rest) = Self.heading(line, now: now, calendar: calendar) {
                 (day, previous) = (date, nil)
-            } else {
-                // Sometimes two times share a line, set apart by a wide gap.
-                for part in line.replacing(/\s{2,}(?=\d{1,2}(:\d\d|\s*[ap]m))/.ignoresCase(), with: "\n").split(separator: "\n") { read(String(part)) }
+                line = rest
             }
+            guard !line.isEmpty else { continue }
+            // Sometimes two times share a line, set apart by a wide gap.
+            for part in line.replacing(/\s{2,}(?=\d{1,2}(:\d\d|\s*[ap]m))/.ignoresCase(), with: "\n").split(separator: "\n") { read(String(part)) }
         }
     }
 
     // MARK: Dates and times
 
-    /// A line with nothing but a date. Without a year, it's the latest such day that has been.
-    private func date(_ line: String) -> Date? {
-        guard let match = line.wholeMatch(of: /(?:[a-z]+,?\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?:?/.ignoresCase()),
-              let month = Int(match.1), let number = Int(match.2) else { return nil }
-        let written = match.3.flatMap { Int($0) }.map { $0 < 100 ? $0 + 2000 : $0 }
-        let year = written ?? calendar.component(.year, from: now)
-        let parts = DateComponents(year: year, month: month, day: number)
+    /// The date a line starts with, "12/24" or "Dec 24", and whatever follows it. Without a year, it's the latest such day that has been.
+    private static func heading(_ line: String, now: Date, calendar: Calendar) -> (Date, String)? {
+        let weekday = /^(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\.?,?\s+)/.ignoresCase()
+        let text = line.replacing(weekday, with: "", maxReplacements: 1)
+        let month: Int?, number: Int?, year: Int?, rest: Substring
+        if let match = text.prefixMatch(of: /(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?![\d\/]|\s*(?:oz|ml|cc)\b)/.ignoresCase()) {
+            (month, number, year, rest) = (Int(match.1), Int(match.2), match.3.flatMap { Int($0) }, text[match.range.upperBound...])
+        } else if let match = text.wholeMatch(of: /(\d{1,2})-(\d{1,2})(?:-(\d{2,4}))?:?/) {
+            (month, number, year, rest) = (Int(match.1), Int(match.2), match.3.flatMap { Int($0) }, "")
+        } else if let match = text.prefixMatch(of: /(jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?(?!:\d)/.ignoresCase()) {
+            let names = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+            month = names.firstIndex(of: String(match.1.lowercased().prefix(3))).map { $0 + 1 }
+            (number, year, rest) = (Int(match.2), match.3.flatMap { Int($0) }, text[match.range.upperBound...])
+        } else {
+            return nil
+        }
+        let written = year.map { $0 < 100 ? $0 + 2000 : $0 }
+        let parts = DateComponents(year: written ?? calendar.component(.year, from: now), month: month, day: number)
         guard parts.isValidDate(in: calendar), let date = calendar.date(from: parts) else { return nil }
-        return written == nil && date > now ? calendar.date(byAdding: .year, value: -1, to: date) : date
+        let past = written == nil && date > now ? calendar.date(byAdding: .year, value: -1, to: date)! : date
+        return (past, String(rest.trimmingPrefix(/[\s:,.\-–—]+/)))
     }
 
     private struct Clock {
@@ -88,7 +105,7 @@ struct NoteReader {
             // Late in the evening, "12:24 pm" is a slip for just after midnight.
             if let earliest, earliest >= 18 * 60, pm, start.hour == 12 {
                 minutes = start.minutes(pm: false)
-                doubt = "The note says pm"
+                doubt = "The note says pm, but this looks like just after midnight"
             }
         } else if let end, let pm = end.isPM {
             minutes = start.minutes(pm: pm)
@@ -99,10 +116,15 @@ struct NoteReader {
             minutes = choices.first { $0 >= earliest ?? 0 } ?? choices[0]
             doubt = "am or pm isn’t in the note"
         }
-        // A night goes on under the date it started.
-        if let earliest, minutes < earliest, earliest >= 18 * 60, minutes < 12 * 60 {
-            day = calendar.date(byAdding: .day, value: 1, to: day)!
-            self.day = day
+        if let earliest, minutes < earliest {
+            // A night goes on under the date it started.
+            if earliest >= 18 * 60, minutes < 8 * 60 {
+                day = calendar.date(byAdding: .day, value: 1, to: day)!
+                self.day = day
+                doubt = doubt ?? "After midnight, so this is the next day"
+            } else {
+                doubt = doubt ?? "Earlier than the line before it"
+            }
         }
         guard let date = calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day) else { return nil }
         previous = date
@@ -119,15 +141,16 @@ struct NoteReader {
     // MARK: Lines
 
     private mutating func read(_ line: String) {
-        let time = /(?:^|\bat\s+)(\d{1,2})(?::(\d\d))?\s*(?:([ap])\.?m\b\.?)?(?:\s*(?:-|–|—|to)\s*(?:(\d{1,2}):(\d\d)\s*(?:([ap])\.?m\b\.?)?|(\d{1,2})\s*([ap])\.?m\b\.?))?/.ignoresCase()
-        var text = line.lowercased().replacing("’", with: "'")
+        let time = /(?:^|\b(?:at|around|about)\s+|~\s*)(\d{1,2})(?::(\d\d))?\s*(?:([ap])\.?m\b\.?)?(?:\s*(?:-|–|—|to)\s*(?:(\d{1,2}):(\d\d)\s*(?:([ap])\.?m\b\.?)?|(\d{1,2})\s*([ap])\.?m\b\.?))?/.ignoresCase()
+        var text = line.lowercased().replacing("’", with: "'").replacing(/(\d)\.(\d\d)(?=\s*[ap]\.?m\b)/) { "\($0.1):\($0.2)" }
         var when: When?
-        if let match = text.firstMatch(of: time) {
+        for match in text.matches(of: time) {
             let end = Clock(match.4 ?? match.7, match.5, match.6 ?? match.8)
             // A bare number is a time only in front of a range: "4-4:20 am".
             if match.2 != nil || match.3 != nil || end != nil, let start = Clock(match.1, match.2, match.3) {
                 when = self.when(start, until: end)
                 text.removeSubrange(match.range)
+                break
             }
         }
         let count = found.count
@@ -137,7 +160,7 @@ struct NoteReader {
         } else if let day {
             // Diapers are worth counting without a time. Feeds without one say too little.
             let noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: day)!
-            readDiapers(text, min(noon, now), "No time in the note", line)
+            readDiapers(text, noon, "No time in the note", line)
         }
         if found.count == count { leftOut.append(line) }
     }
@@ -146,15 +169,27 @@ struct NoteReader {
         var rest = text
         var hand: LogEntry?
         let measured = text.firstMatch(of: /(\d*\.?\d+)\s*(ml|cc|oz)\b/)
-        let byHand = /\bby hand\b|\bhand[\s-]*(feed|feeding|fed)\b|\bbottles?\b|\bsyringe\b|\bformula\b|\bbreast\s*milk\b|\bpumped\b|\bexpressed\b|\bcolostrum\b/
+        let byHand = /\bby hand\b|\bhand[\s-]*(feed|feeding|fed)\b|\b(?:bottles?|syringe|formula)(?:[\s-]*(?:feed|feeding|fed))?\b|\bbreast\s*milk\b|\bpumped\b|\bexpressed\b|\bcolostrum\b/
+        let isBM = measured != nil && text.contains(/\bbm\b/)
         if measured != nil || text.contains(byHand) {
             let amount = measured.flatMap { match in Double(match.1).map { Kind.handFed.stored($0, in: match.2 == "oz" ? .oz : .ml) } }
-            let milk: Kind = text.contains(/\bformula\b/) ? .formula : text.contains(/\bbreast\s*milk\b|\bpumped\b|\bexpressed\b|\bcolostrum\b/) ? .breastMilk : .handFed
+            let milk: Kind = text.contains(/\bformula\b/) ? .formula : text.contains(/\bbreast\s*milk\b|\bpumped\b|\bexpressed\b|\bcolostrum\b/) || isBM ? .breastMilk : .handFed
             hand = LogEntry(kind: milk, amount: amount ?? 0, at: when.start, by: "")
             rest = rest.replacing(byHand, with: " ")
         }
 
-        if rest.contains(/breast|latch|nurs|\bfeed|\bfed\b|\bsides?\b|\bleft\b|\bright\b|\bboth\b/) {
+        // "Right after a feed" and "1 oz left" aren't about sides.
+        rest = rest.replacing(/\b(?:right )?(?:after|before) (?:the |a |his |her )?(?:feed|feeding|nursing)\b|\bright (?:after|before|away|now)\b|\bleft (?:in|over|home|the|for)\b|\d\s*(?:oz|ml|cc)\s+left\b/, with: " ")
+        let nursed: Bool
+        if rest.contains(/breast|latch|nurs|\bsides?\b/) {
+            nursed = true
+        } else if hand != nil {
+            // Next to a hand feed, "feed" is usually the same one, unless something joins the two.
+            nursed = rest.contains(/\bfeed(?:ing)?\s*(?:plus|and|then|\+)/) || (rest.contains(/\bleft\b|\bright\b|\bboth\b/) && Self.minutes(rest) != nil)
+        } else {
+            nursed = rest.contains(/\bfeed|\bfed\b|\bleft\b|\bright\b/) || (rest.contains(/\bboth\b/) && !rest.contains(Self.diaper))
+        }
+        if nursed {
             var doubt = when.doubt
             let kind: Kind
             if let held = rest.firstMatch(of: /\bheld (?:on )?(?:the )?(left|right)/) {
@@ -177,10 +212,16 @@ struct NoteReader {
         if let hand { add(hand, line, when.doubt) }
     }
 
+    private static var diaper: Regex<Substring> { /\b(?:pee|poop|wet|dirty|bm)/ }
+
     /// "10 minutes each side x 2" is 40.
     private static func minutes(_ text: String) -> Double? {
-        guard let match = text.firstMatch(of: /(\d+)\s*(min|mins|minutes?|hrs?|hours?)\b/), var minutes = Double(match.1) else { return nil }
-        if match.2.hasPrefix("h") { minutes *= 60 }
+        let parts = text.matches(of: /(\d+(?:\.\d+)?)\s*(min|mins|minutes?|hrs?|hours?)\b/).compactMap { match in
+            Double(match.1).map { match.2.hasPrefix("h") ? $0 * 60 : $0 }
+        }
+        guard var minutes = parts.first else { return nil }
+        // "10 min left, 15 min right" already says it all.
+        if parts.count > 1 { return parts.reduce(0, +) }
         if text.contains(/each side|the other/) { minutes *= 2 }
         if text.contains(/\bx\s*2\b|\btwice\b|\bcouple\b/) { minutes *= 2 }
         return minutes
@@ -191,9 +232,11 @@ struct NoteReader {
             guard let match = text.firstMatch(of: words) else { return 0 }
             return min(match.1.flatMap { Int($0) } ?? 1, 20)
         }
-        if text.contains(/\bno (?:pee|poop|wet|dirty)/) { return }
+        if text.contains(/\b(?:no|not|hasn't|haven't|didn't|without)\s+(?:\w+\s+){0,2}(?:pee|poop|wet|dirty|bm)/) { return }
         let pees = count(/(?:(\d+)\s*)?\b(?:pees?|peed|wet|urine)\b/.ignoresCase())
-        let poops = count(/(?:(\d+)\s*)?\b(?:poops?|pooped|dirty|bms?|meconium)\b/.ignoresCase())
+        // With an amount, "BM" is breast milk.
+        let isMilk = text.contains(/\d\s*(?:ml|cc|oz)\b/)
+        let poops = count(isMilk ? /(?:(\d+)\s*)?\b(?:poops?|pooped|dirty|meconium)\b/ : /(?:(\d+)\s*)?\b(?:poops?|pooped|dirty|bms?|meconium)\b/)
         if pees == 1, poops == 1 { return add(LogEntry(kind: .both, at: at, by: ""), line, doubt) }
         for _ in 0..<pees { add(LogEntry(kind: .pee, at: at, by: ""), line, doubt) }
         for _ in 0..<poops { add(LogEntry(kind: .poop, at: at, by: ""), line, doubt) }
@@ -201,9 +244,12 @@ struct NoteReader {
 
     private mutating func add(_ entry: LogEntry, _ source: String, _ doubt: String?, isAttempt: Bool = false) {
         // The same line always gets the same ID, so importing a note again, here or on another phone, adds nothing twice.
-        let twins = found.count { $0.entry.kind == entry.kind && $0.entry.at == entry.at }
+        let twins = twins[Twin(kind: entry.kind, at: entry.at), default: 0]
+        self.twins[Twin(kind: entry.kind, at: entry.at)] = twins + 1
+        // An untimed one is put at noon, or now if that hasn't come yet, but its ID always says noon.
         let digest = SHA256.hash(data: Data("\(entry.kind.rawValue) \(Int(entry.at.timeIntervalSince1970)) \(twins)".utf8))
         var entry = entry
+        entry.at = min(entry.at, doubt == "No time in the note" ? now : entry.at)
         entry.id = digest.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
         found.append(Found(entry: entry, source: source, doubt: doubt, isAttempt: isAttempt))
     }

@@ -131,6 +131,48 @@ struct NoteTests {
         #expect(reader.leftOut == ["Name", "10:00: delivery!", "5:00pm: home for the first time"])
     }
 
+    @Test func handFeedsAloneAreNotNursing() {
+        for line in ["3pm: bottle fed 2oz", "3pm: formula feed 2 oz", "3pm fed 2oz by hand", "3pm: 2oz formula, 1oz left", "- 3pm: bottle 2oz", "around 3pm: bottle 2oz", "3.00pm: bottle 2oz"] {
+            let found = read("12/24\n" + line)
+            #expect(found.count == 1 && found[0].entry.kind.isHandFed && found[0].entry.amount == 2 && found[0].entry.at == date(24, 15), "\(line): \(found)")
+        }
+        expect("3pm: 30ml BM", .breastMilk, 1, date(24, 15))
+        #expect(read("12/24\n3pm: left 10 min, then 2oz bottle").map(\.entry.kind) == [.left, .handFed])
+    }
+
+    @Test func addsUpMinutes() {
+        expect("3pm: 15 min left, 10 min right", .bothSides, 25, date(24, 15))
+        expect("3pm: 20 min left then 10 on the other", .bothSides, 40, date(24, 15))
+        expect("3pm: nursed 1.5 hours", .bothSides, 90, date(24, 15))
+        expect("10 min left at 3pm", .left, 10, date(24, 15))
+    }
+
+    @Test func diapersNextToOtherWords() {
+        expect("2:45pm: poop right after feed", .poop, 0, date(24, 14, 45))
+        expect("2:45pm: both pee and poop", .both, 0, date(24, 14, 45))
+        #expect(read("12/24\n6pm: still hasn't pooped").isEmpty)
+    }
+
+    @Test func readsHeadings() {
+        for heading in ["12/24", "12/24/26", "12-24", "Dec 24", "December 24th", "Thursday, 12/24", "Thu Dec 24", "12/24 – home!", "Dec 24:"] {
+            #expect(read("12/20\n" + heading + "\n9am: pee").map(\.entry.at) == [date(24, 9)], "\(heading)")
+        }
+        #expect(read("12/24 9am: pee").map(\.entry.at) == [date(24, 9)])
+        #expect(read("12/24\n4-4:20 am left").map(\.entry.at) == [date(24, 4)])
+    }
+
+    @Test func aNewestFirstNoteStaysOnItsDay() {
+        let found = read("12/24\n8pm: left\n11:30am: right\n9am: pee")
+        #expect(found.map(\.entry.at) == [date(24, 20), date(24, 11, 30), date(24, 9)])
+        #expect(found.map { $0.doubt != nil } == [false, true, true])
+    }
+
+    @Test func untimedDiapersKeepTheirIDs() {
+        let morning = NoteReader("12/25\n2 pees", now: date(25, 8), calendar: calendar).found
+        #expect(morning.allSatisfy { $0.entry.at == date(25, 8) })
+        #expect(morning.map(\.id) == read("12/25\n2 pees").map(\.id))
+    }
+
     @Test func datesAreInThePast() {
         #expect(read("12/27\n9am: pee").map(\.entry.at) == [calendar.date(byAdding: .year, value: -1, to: date(27, 9))!])
     }

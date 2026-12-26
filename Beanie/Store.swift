@@ -275,6 +275,11 @@ final class Store {
     /// All of them or none, with one undo.
     @discardableResult func add(imported entries: [LogEntry]) -> Bool {
         let new = entries.filter { rows($0.id).isEmpty }
+        guard !new.isEmpty else {
+            undoAction = nil
+            toast = Toast(message: "Already in the log", canUndo: false)
+            return true
+        }
         guard new.allSatisfy(place), save() else { return false }
         show(new.count == 1 ? "Imported 1 entry" : "Imported \(new.count) entries") { [weak self] in
             guard let self else { return }
@@ -288,7 +293,8 @@ final class Store {
     func quickLog(_ kind: Kind?) -> String? {
         guard baby != nil else { return nil }
         let kind = kind ?? log.nextFeed
-        guard add(LogEntry(kind: kind, amount: kind.isFeed ? log.lastAmount(kind, unit: unit) : 0, at: .now, by: myName)) else { return nil }
+        let entry = LogEntry(kind: kind, amount: kind.isFeed ? log.lastAmount(kind, unit: unit) : 0, at: .now, by: myName)
+        guard add(entry) else { return nil }
         // Usually nobody has the app open, so ask for the time to send it on to the others.
         let app = UIApplication.shared
         let task = app.beginBackgroundTask()
@@ -296,7 +302,7 @@ final class Store {
             try? await Task.sleep(for: .seconds(20))
             app.endBackgroundTask(task)
         }
-        return toast?.message
+        return "Saved \(describe(entry))"
     }
 
     /// `original` is what the person started from, which may no longer be what's here.
@@ -379,7 +385,8 @@ final class Store {
     /// Normally one. See `Log.init` for how there can be two.
     private func rows(_ id: UUID) -> [Entry] {
         let request = Entry.fetchRequest()
-        request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
+        // A note imported into a stray log first can still go into the right one.
+        request.predicate = baby.map { NSPredicate(format: "id == %@ AND baby == %@", id as CVarArg, $0) } ?? NSPredicate(value: false)
         return (try? context.fetch(request)) ?? []
     }
 
@@ -465,7 +472,8 @@ final class Store {
 
     /// Says so once when somebody has used their invite.
     private func greetNewcomers() {
-        guard let baby, !isGuest, let share else { return }
+        // Waits for a toast that may still offer Undo; the next change looks again.
+        guard toast == nil, let baby, !isGuest, let share else { return }
         let joined = share.participants.filter { $0.role != .owner && $0.acceptanceStatus == .accepted }
         let key = "joined \(baby.id?.uuidString ?? "")"
         let known = Set(defaults.stringArray(forKey: key) ?? [])
