@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A8DEE"/><stop offset="1" stop-color="#1B57B8"/></linearGradient>
+<linearGradient id="h" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFCB5C"/><stop offset="1" stop-color="#F4B23A"/></linearGradient></defs>
+<rect width="1024" height="1024" fill="url(#g)"/>
+<circle cx="194" cy="664" r="56" fill="#F5C3A2"/><circle cx="830" cy="664" r="56" fill="#F5C3A2"/>
+<path d="M196 520 H828 V640 C828 810 692 906 512 906 C332 906 196 810 196 640 Z" fill="#FFE1C9"/>
+<rect x="196" y="540" width="632" height="54" fill="#EDB996" opacity=".55"/>
+<ellipse cx="306" cy="752" rx="52" ry="42" fill="#FFAE9B"/><ellipse cx="718" cy="752" rx="52" ry="42" fill="#FFAE9B"/>
+<g fill="none" stroke="#3B2A25" stroke-width="26" stroke-linecap="round"><path d="M336 676 Q380 720 424 676"/><path d="M600 676 Q644 720 688 676"/><path d="M474 772 Q512 808 550 772"/></g>
+<g fill="#FFF6E3"><circle cx="512" cy="166" r="74"/><circle cx="460" cy="144" r="34"/><circle cx="564" cy="144" r="34"/><circle cx="512" cy="108" r="34"/><circle cx="454" cy="192" r="32"/><circle cx="570" cy="192" r="32"/><circle cx="482" cy="116" r="32"/><circle cx="542" cy="116" r="32"/></g>
+<path d="M194 508 C194 300 322 196 512 196 C702 196 830 300 830 508 Z" fill="url(#h)"/><g fill="none" stroke="#DB9626" stroke-width="13" stroke-linecap="round" opacity=".6"><path d="M278 508 C283 360 367 262 465 210"/><path d="M372 508 C375 360 425 262 484 210"/><path d="M465 508 C466 360 483 262 503 210"/><path d="M559 508 C558 360 541 262 521 210"/><path d="M652 508 C649 360 599 262 540 210"/><path d="M746 508 C741 360 657 262 559 210"/></g>
+<rect x="160" y="444" width="704" height="132" rx="62" fill="#FFDB8A"/><g stroke="#E7AC45" stroke-width="15" stroke-linecap="round"><path d="M224 478 V542"/><path d="M296 478 V542"/><path d="M368 478 V542"/><path d="M440 478 V542"/><path d="M512 478 V542"/><path d="M584 478 V542"/><path d="M656 478 V542"/><path d="M728 478 V542"/><path d="M800 478 V542"/></g></svg>

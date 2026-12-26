@@ -59,6 +59,7 @@ struct Chip: ButtonStyle {
 }
 
 struct EntryRow: View {
+    @Environment(Store.self) private var store
     let entry: LogEntry
 
     var body: some View {
@@ -67,7 +68,7 @@ struct EntryRow: View {
                 .foregroundStyle(entry.kind.isFeed ? .feedText : .diaperText)
                 .frame(width: 40, height: 40)
                 .background(entry.kind.isFeed ? .feedTint : .diaperTint, in: .circle)
-            Text("\(Text(entry.kind.name).bold())  \(Text(entry.amountText).foregroundStyle(.quiet))")
+            Text("\(Text(entry.kind.name).bold())  \(Text(entry.amountText(in: store.unit)).foregroundStyle(.quiet))")
                 .font(.body)
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 1) {

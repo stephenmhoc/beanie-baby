@@ -57,8 +57,8 @@ struct DayView: View {
 
     var body: some View {
         let day = store.log.day(date)
-        List(day.entries) { entry in
-            Button { draft = Draft(editing: entry) } label: { EntryRow(entry: entry) }
+        List(day.oldestFirst) { entry in
+            Button { draft = Draft(editing: entry, unit: store.unit) } label: { EntryRow(entry: entry) }
                 .buttonStyle(.plain)
                 .listRowInsets(.init(top: 0, leading: 14, bottom: 0, trailing: 16))
                 .listRowSeparator(.hidden)

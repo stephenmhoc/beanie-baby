@@ -31,11 +31,13 @@ The build number is the commit count, so each upload needs a new commit. TestFli
 One-time setup, in order:
 
 1. **The key.** Put `ASC_KEY_ID` and `ASC_ISSUER_ID` in `.dev/appstore.env`. Bureau's key and file will do.
-2. **The IDs.** `scripts/release-ios.sh build` registers the App ID and its iCloud container.
-3. **The iCloud schema.** Run a Debug build on a signed-in iPhone with `-initCloudSchema`, which prints `SCHEMA PASS`, then
-   send one invite from it so the share's own record type exists too. In the
-   [CloudKit Console](https://icloud.developer.apple.com), choose the container, then Deploy Schema Changes. **Do this again
-   after any change to the data model, before releasing**: Production makes nothing by itself, and syncing would fail.
+2. **The IDs.** The App ID needs iCloud (CloudKit, with the container), Push Notifications and iCloud Extended Share Access,
+   which one-time invite links depend on.
+3. **The iCloud schema.** Run the `CloudSchema` scheme's test on a device signed in to iCloud. A Mac with Apple silicon will do,
+   as "My Mac (Designed for iPad)", once it's registered as a development device. It writes the record types, sharing's
+   included, to Development. Then in the [CloudKit Console](https://icloud.developer.apple.com), choose the container and
+   Deploy Schema Changes. **Do this again after any change to the data model, before releasing**: Production makes nothing by
+   itself, and syncing would fail.
 4. **The app's record.** App Store Connect → Apps → + → New App, bundle ID `com.merimerimeri.BeanieBaby`. The name has to be
    unique in the App Store. Apple's API can't do this step.
 5. **Testers.** An external TestFlight group with a public link lets family install without being added to the team. Its

@@ -16,6 +16,7 @@
 		90799CEAF618CD317432F8CF /* Parts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B9EB3B8CA77607C740AE263 /* Parts.swift */; };
 		977CDF69E36097832C344989 /* Sample.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5830C5ED02A82D1EACA6E392 /* Sample.swift */; };
 		A0095BA8A6A7E3FC1066462B /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0933CC59717D0BDCD15A5578 /* PrivacyInfo.xcprivacy */; };
+		A2FFFC9AC11DBA5E60631B52 /* CloudSchema.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DE95BC74EE7EE472149E8F9 /* CloudSchema.swift */; };
 		AB81760C9682E064D0CBBE78 /* BeanieApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F85BCC273A27E563BC623B93 /* BeanieApp.swift */; };
 		AD1A7835C3D95E047840C117 /* Beanie.xcdatamodeld in Sources */ = {isa = PBXBuildFile; fileRef = 8C4022CEA5EB3E3E03BDEEDF /* Beanie.xcdatamodeld */; };
 		C21A37D1923D4AB4344CA2B8 /* DaysView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C0D5F32F631A9086D971BD2 /* DaysView.swift */; };
@@ -50,6 +51,7 @@
 		491A2E5A24D5939101CCE6EE /* WelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeView.swift; sourceTree = "<group>"; };
 		5830C5ED02A82D1EACA6E392 /* Sample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sample.swift; sourceTree = "<group>"; };
 		5D1AB42C0D147D1685191D3B /* BeanieUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = BeanieUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		6DE95BC74EE7EE472149E8F9 /* CloudSchema.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSchema.swift; sourceTree = "<group>"; };
 		724CF3F0163E8F2862D8533D /* Log.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Log.swift; sourceTree = "<group>"; };
 		9871766E543736D64771470F /* EntrySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntrySheet.swift; sourceTree = "<group>"; };
 		9C0D5F32F631A9086D971BD2 /* DaysView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DaysView.swift; sourceTree = "<group>"; };
@@ -127,6 +129,7 @@
 			isa = PBXGroup;
 			children = (
 				C27BCE12B525B9540F41CC69 /* BeanieTests.swift */,
+				6DE95BC74EE7EE472149E8F9 /* CloudSchema.swift */,
 			);
 			path = BeanieTests;
 			sourceTree = "<group>";
@@ -277,6 +280,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C3478435FA2EE26380D82C08 /* BeanieTests.swift in Sources */,
+				A2FFFC9AC11DBA5E60631B52 /* CloudSchema.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

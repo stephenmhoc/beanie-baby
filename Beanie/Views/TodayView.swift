@@ -10,54 +10,55 @@ struct TodayView: View {
         NavigationStack {
             let log = store.log
             let day = log.day(store.today)
-            List {
-                Section {
-                    HStack(alignment: .top, spacing: 16) {
-                        total(day.feeds, day.feeds == 1 ? "feed" : "feeds", last: log.lastFeed, color: .feedText)
-                        total(day.diapers, day.diapers == 1 ? "diaper" : "diapers", last: log.lastDiaper, color: .diaperText)
+            ScrollViewReader { scroll in
+                List {
+                    // Just after midnight, last night still matters.
+                    if let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: store.today),
+                       case let before = log.day(yesterday), !before.entries.isEmpty {
+                        Section { entries(of: before) } header: { Text("Yesterday").fontDesign(.rounded) }
                     }
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(.init(top: 0, leading: 8, bottom: 4, trailing: 8))
+                    Section {
+                        if day.entries.isEmpty {
+                            Text("Nothing yet today")
+                                .fontDesign(.rounded)
+                                .foregroundStyle(.quiet)
+                                .frame(maxWidth: .infinity, minHeight: 58)
+                                .listRowBackground(Color.card)
+                                .id(Self.nothingYet)
+                        } else {
+                            entries(of: day)
+                        }
+                    } header: { Text("Today").fontDesign(.rounded) }
                 }
-                if let warning = store.syncWarning {
-                    Label(warning, systemImage: "icloud.slash")
-                        .font(.subheadline.weight(.semibold))
-                        .fontDesign(.rounded)
-                        .foregroundStyle(.quiet)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(.init(top: 0, leading: 8, bottom: 0, trailing: 8))
-                }
-                if day.entries.isEmpty {
-                    Text("Nothing yet today")
-                        .fontDesign(.rounded)
-                        .foregroundStyle(.quiet)
-                        .frame(maxWidth: .infinity, minHeight: 58)
-                        .listRowBackground(Color.card)
-                } else {
-                    entries(of: day)
-                }
-                // Just after midnight, last night still matters.
-                if let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: store.today),
-                   case let before = log.day(yesterday), !before.entries.isEmpty {
-                    Section { entries(of: before) } header: { Text("Yesterday").fontDesign(.rounded) }
-                }
+                // The latest is at the bottom, next to the buttons: start there, and go to whatever was just logged.
+                .onAppear { showLatest(of: day, scroll) }
+                .onChange(of: day.entries.first?.id) { withAnimation { showLatest(of: day, scroll) } }
             }
             .listSectionSpacing(12)
             .contentMargins(.horizontal, 14, for: .scrollContent)
             .contentMargins(.top, 4, for: .scrollContent)
             .scrollContentBackground(.hidden)
             .background(.ground)
-            .navigationTitle(store.babies.count > 1 ? "" : title)
-            .toolbarTitleDisplayMode(.inlineLarge)
+            .toolbarTitleDisplayMode(.inline)
             .toolbar {
-                if store.babies.count > 1 {
-                    ToolbarItem(placement: .topBarLeading) { babyMenu }
+                // Not a navigation title: that shrinks as soon as the list scrolls.
+                ToolbarItem(placement: .topBarLeading) {
+                    if store.babies.count > 1 {
+                        babyMenu
+                    } else {
+                        Text(title)
+                            .font(.system(.title, design: .rounded, weight: .heavy))
+                            .fixedSize()
+                            .accessibilityAddTraits(.isHeader)
+                    }
                 }
+                .sharedBackgroundVisibility(store.babies.count > 1 ? .automatic : .hidden)
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     NavigationLink("Days") { DaysView() }
                     Button("Settings", systemImage: "gearshape") { showsSettings = true }
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) { totals(day, log) }
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         }
         .sheet(item: $draft) { EntrySheet(draft: $0) }
@@ -70,6 +71,31 @@ struct TodayView: View {
             try? await Task.sleep(for: .seconds(6))
             if !Task.isCancelled { store.dismissToast() }
         }
+    }
+
+    private static let nothingYet = "nothing yet"
+
+    private func showLatest(of day: Day, _ scroll: ScrollViewProxy) {
+        if let latest = day.entries.first { scroll.scrollTo(latest.id, anchor: .bottom) } else { scroll.scrollTo(Self.nothingYet, anchor: .bottom) }
+    }
+
+    /// Stays put while the entries scroll.
+    private func totals(_ day: Day, _ log: Log) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 16) {
+                total(day.feeds, day.feeds == 1 ? "feed" : "feeds", last: log.lastFeed, color: .feedText)
+                total(day.diapers, day.diapers == 1 ? "diaper" : "diapers", last: log.lastDiaper, color: .diaperText)
+            }
+            if let warning = store.syncWarning {
+                Label(warning, systemImage: "icloud.slash")
+                    .font(.subheadline.weight(.semibold))
+                    .fontDesign(.rounded)
+                    .foregroundStyle(.quiet)
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.bottom, 8)
+        .background(.ground)
     }
 
     /// With the weekday, unless it was today.
@@ -105,7 +131,7 @@ struct TodayView: View {
     }
 
     private func entries(of day: Day) -> some View {
-        ForEach(day.entries) { entry in
+        ForEach(day.oldestFirst) { entry in
             Button { edit(entry) } label: { EntryRow(entry: entry) }
                 .buttonStyle(.plain)
                 .listRowInsets(.init(top: 0, leading: 14, bottom: 0, trailing: 16))
@@ -121,7 +147,7 @@ struct TodayView: View {
         VStack(spacing: 12) {
             if let toast = store.toast { ToastView(toast: toast) }
             HStack(spacing: 12) {
-                Button("Feed") { open(.newFeed(after: store.log)) }
+                Button("Feed") { open(.newFeed(after: store.log, unit: store.unit)) }
                     .buttonStyle(BigButton())
                 Button("Diaper") { open(.newDiaper()) }
                     .buttonStyle(BigButton(fill: .diaper, ink: .onDiaper))
@@ -147,7 +173,7 @@ struct TodayView: View {
         .font(.title2.bold())
     }
 
-    private func edit(_ entry: LogEntry) { open(Draft(editing: entry)) }
+    private func edit(_ entry: LogEntry) { open(Draft(editing: entry, unit: store.unit)) }
 
     private func open(_ new: Draft) {
         store.dismissToast()

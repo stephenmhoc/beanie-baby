@@ -23,6 +23,7 @@ struct LogTests {
         ], calendar: calendar)
         #expect(log.days.map(\.feeds) == [1, 1])
         #expect(log.days.map(\.diapers) == [2, 0])
+        #expect(log.days[0].oldestFirst.map(\.kind) == [.handFed, .both, .pee])
         #expect(log.day(date(24, 12), calendar: calendar).entries.isEmpty)
     }
 
@@ -45,26 +46,43 @@ struct LogTests {
     }
 
     @Test func writesAmounts() {
-        #expect(Kind.left.amountText(15) == "15 min")
-        #expect(Kind.handFed.amountText(2.5) == "2.5 oz")
-        #expect(Kind.pee.amountText(0) == "")
+        #expect(Kind.left.text(15, in: .ml) == "15 min")
+        #expect(Kind.handFed.text(2.5, in: .oz) == "2.5 oz")
+        #expect(Kind.pee.text(0, in: .oz) == "")
     }
 }
 
 struct DraftTests {
-    @Test func timeCrossesMidnightAndStopsAtNow() {
-        let now = date(26, 0, 10)
+    @Test func theClockMeansTheLastTimeItSaidThat() {
+        let now = date(26, 0, 10) + 20
         var draft = Draft.newDiaper()
-        draft.minutesAgo = 15
-        #expect(draft.at(now) == date(25, 23, 55))
-        draft.shift(minutes: -5, now: now)
+        #expect(draft.at(now) == now)
+        draft.setClock(date(26, 23, 50), now: now, calendar: calendar)
         #expect(draft.at(now) == date(25, 23, 50))
-        draft.shift(minutes: 60, now: now)
+        draft.setClock(date(26, 0, 5), now: now, calendar: calendar)
+        #expect(draft.at(now) == date(26, 0, 5))
+        // This minute, and one just ahead, aren't yesterday.
+        draft.setClock(date(26, 0, 10), now: now, calendar: calendar)
+        #expect(draft.at(now) == date(26, 0, 10))
+        draft.setClock(date(26, 0, 11), now: now, calendar: calendar)
         #expect(draft.at(now) == now)
     }
 
+    @Test func millilitresAreStoredAsOunces() {
+        var draft = Draft(editing: LogEntry(kind: .handFed, amount: 2, at: .now, by: "Mom"), unit: .ml)
+        #expect(draft.amount == 60)
+        draft.amount = 70
+        let saved = draft.entry(by: "Mom")!
+        #expect(saved.amountText(in: .ml) == "70 ml")
+        #expect(saved.amountText(in: .oz) == "2.3 oz")
+        // Opening and saving it again changes nothing, in either unit.
+        for unit in VolumeUnit.allCases { #expect(Draft(editing: saved, unit: unit).entry(by: "Mom") == saved) }
+        // Nursing stays in minutes.
+        #expect(Draft(editing: LogEntry(kind: .left, amount: 15, at: .now, by: "Mom"), unit: .ml).entry(by: "Mom")?.amount == 15)
+    }
+
     @Test func changingToHandFedUsesOunces() {
-        var draft = Draft(editing: LogEntry(kind: .left, amount: 20, at: .now, by: "Mom"))
+        var draft = Draft(editing: LogEntry(kind: .left, amount: 20, at: .now, by: "Mom"), unit: .oz)
         draft.pick(.right, log: Log())
         #expect(draft.amount == 20)
         draft.pick(.handFed, log: Log())
@@ -73,8 +91,8 @@ struct DraftTests {
 
     @Test func editingKeepsWhoLoggedIt() {
         let entry = LogEntry(kind: .pee, at: .now, by: "Dad")
-        #expect(Draft(editing: entry).entry(by: "Mom")?.by == "Dad")
-        #expect(Draft(editing: entry).entry(by: "Mom")?.id == entry.id)
+        #expect(Draft(editing: entry, unit: .oz).entry(by: "Mom")?.by == "Dad")
+        #expect(Draft(editing: entry, unit: .oz).entry(by: "Mom")?.id == entry.id)
     }
 }
 

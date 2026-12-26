@@ -5,46 +5,47 @@ struct Draft: Identifiable, Equatable {
     let id: UUID
     let isFeed: Bool
     let original: LogEntry?
+    let unit: VolumeUnit
     var kind: Kind?
+    /// As shown: minutes, or hand feeds in `unit`.
     var amount: Double
-    /// Minutes before the moment of saving, while one of the "ago" choices is picked.
-    var minutesAgo: Int?
-    /// The exact time, once it has been set by hand.
-    var time: Date
+    /// Nil means now, whenever it's saved.
+    var time: Date?
 
-    static func newFeed(after log: Log) -> Draft {
+    static func newFeed(after log: Log, unit: VolumeUnit) -> Draft {
         let side = log.nextSide
-        return Draft(id: UUID(), isFeed: true, original: nil, kind: side, amount: log.lastAmount(side), minutesAgo: 0, time: .now)
+        return Draft(id: UUID(), isFeed: true, original: nil, unit: unit, kind: side, amount: log.lastAmount(side))
     }
 
     static func newDiaper() -> Draft {
-        Draft(id: UUID(), isFeed: false, original: nil, kind: nil, amount: 0, minutesAgo: 0, time: .now)
+        Draft(id: UUID(), isFeed: false, original: nil, unit: .oz, amount: 0)
     }
 
-    func at(_ now: Date = .now) -> Date {
-        minutesAgo.map { now - Double($0) * 60 } ?? min(time, now)
-    }
+    func at(_ now: Date = .now) -> Date { min(time ?? now, now) }
 
-    mutating func shift(minutes: Double, now: Date = .now) {
-        time = min(at(now) + minutes * 60, now)
-        minutesAgo = nil
+    /// Takes only the hour and minute, and means the last time the clock said that: at 12:10 AM, 11:50 PM was yesterday.
+    mutating func setClock(_ picked: Date, now: Date = .now, calendar: Calendar = .current) {
+        let clock = calendar.dateComponents([.hour, .minute], from: picked)
+        // Up to a minute ahead still counts as now.
+        time = calendar.nextDate(after: now + 60, matching: clock, matchingPolicy: .nextTime, direction: .backward).map { min($0, now) }
     }
 
     mutating func pick(_ new: Kind, log: Log) {
         // Minutes and ounces don't convert, so changing between them starts from last time.
-        if let kind, kind.isNursing != new.isNursing { amount = log.lastAmount(new) }
+        if let kind, kind.isNursing != new.isNursing { amount = new.shown(log.lastAmount(new), in: unit) }
         kind = new
     }
 
     func entry(by name: String, now: Date = .now) -> LogEntry? {
         guard let kind else { return nil }
-        return LogEntry(id: id, kind: kind, amount: kind.isFeed ? amount : 0, at: at(now), by: original?.by ?? name)
+        return LogEntry(id: id, kind: kind, amount: kind.isFeed ? kind.stored(amount, in: unit) : 0, at: at(now), by: original?.by ?? name)
     }
 }
 
 extension Draft {
-    init(editing entry: LogEntry) {
-        self.init(id: entry.id, isFeed: entry.kind.isFeed, original: entry, kind: entry.kind, amount: entry.amount, minutesAgo: nil, time: entry.at)
+    init(editing entry: LogEntry, unit: VolumeUnit) {
+        self.init(id: entry.id, isFeed: entry.kind.isFeed, original: entry, unit: unit, kind: entry.kind,
+                  amount: entry.kind.shown(entry.amount, in: unit), time: entry.at)
     }
 }
 
@@ -57,7 +58,7 @@ struct EntrySheet: View {
 
     init(draft: Draft) {
         _draft = State(initialValue: draft)
-        _height = State(initialValue: draft.isFeed ? 500 : 340)
+        _height = State(initialValue: draft.isFeed ? 460 : 290)
     }
 
     private var isEditing: Bool { draft.original != nil }
@@ -136,27 +137,28 @@ struct EntrySheet: View {
 
     @ViewBuilder private var amount: some View {
         if let kind = draft.kind {
+            let step = kind.step(draft.unit)
             VStack(spacing: 8) {
                 HStack {
-                    Button { draft.amount = max(kind.step, draft.amount - kind.step) } label: { Image(systemName: "minus") }
+                    Button { draft.amount = max(step, draft.amount - step) } label: { Image(systemName: "minus") }
                         .buttonStyle(Chip(height: 52, radius: 20)).frame(width: 64)
-                        .disabled(draft.amount <= kind.step)
+                        .disabled(draft.amount <= step)
                         .accessibilityLabel("Less")
-                    Text(kind.amountText(draft.amount))
+                    Text(kind.text(draft.amount, in: draft.unit))
                         .font(.title.weight(.heavy))
                         .contentTransition(.numericText())
                         .frame(maxWidth: .infinity)
-                    Button { draft.amount += kind.step } label: { Image(systemName: "plus") }
+                    Button { draft.amount += step } label: { Image(systemName: "plus") }
                         .buttonStyle(Chip(height: 52, radius: 20)).frame(width: 64)
                         .accessibilityLabel("More")
                 }
                 .font(.title3.bold())
                 .buttonRepeatBehavior(.enabled)
                 HStack(spacing: 6) {
-                    ForEach(kind.quickAmounts, id: \.self) { value in
+                    ForEach(kind.quickAmounts(draft.unit), id: \.self) { value in
                         Button(value.formatted()) { draft.amount = value }
                             .buttonStyle(Chip(isOn: draft.amount == value))
-                            .accessibilityLabel(kind.amountText(value))
+                            .accessibilityLabel(kind.text(value, in: draft.unit))
                     }
                 }
                 .font(.body.weight(.heavy))
@@ -164,33 +166,29 @@ struct EntrySheet: View {
         }
     }
 
+    /// One control: it says now until the time is tapped and changed.
     private var time: some View {
-        VStack(spacing: 8) {
-            HStack {
-                Button("−5") { draft.shift(minutes: -5) }
-                    .buttonStyle(Chip(height: 52, radius: 20)).frame(width: 60)
-                    .accessibilityLabel("5 minutes earlier")
-                DatePicker("When", selection: Binding { draft.at() } set: { draft.time = $0; draft.minutesAgo = nil }, in: ...Date.now)
-                    .labelsHidden()
-                    .frame(maxWidth: .infinity)
-                Button("+5") { draft.shift(minutes: 5) }
-                    .buttonStyle(Chip(height: 52, radius: 20)).frame(width: 60)
-                    .disabled(draft.at() >= .now - 1)
-                    .accessibilityLabel("5 minutes later")
-            }
-            .font(.body.weight(.heavy))
-            .buttonRepeatBehavior(.enabled)
-            if !isEditing {
-                HStack(spacing: 6) {
-                    ForEach([(0, "Now"), (15, "15m ago"), (30, "30m ago"), (60, "1h ago")], id: \.0) { minutes, label in
-                        Button(label) { draft.minutesAgo = minutes }
-                            .buttonStyle(Chip(isOn: draft.minutesAgo == minutes, onFill: .ink, onInk: .card))
-                            .accessibilityAddTraits(draft.minutesAgo == minutes ? .isSelected : [])
-                    }
-                }
-                .font(.subheadline.weight(.heavy))
+        HStack {
+            Text(ago).foregroundStyle(draft.time == nil ? .ink : .quiet)
+            Spacer()
+            if isEditing {
+                DatePicker("Time", selection: Binding { draft.at() } set: { draft.time = $0 }, in: ...Date.now)
+            } else {
+                DatePicker("Time", selection: Binding { draft.at() } set: { draft.setClock($0) }, displayedComponents: .hourAndMinute)
             }
         }
+        .labelsHidden()
+        .font(.body.weight(.heavy))
+        .padding(.horizontal, 16)
+        .frame(minHeight: 56)
+        .background(.well, in: .rect(cornerRadius: 20))
+    }
+
+    private var ago: String {
+        if isEditing { return "Time" }
+        let minutes = Int(Date.now.timeIntervalSince(draft.at()) / 60)
+        guard minutes > 0 else { return "Now" }
+        return Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)) + " ago"
     }
 
     private var saveButton: some View {

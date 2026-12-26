@@ -21,15 +21,38 @@ enum Kind: String, CaseIterable, Sendable {
         }
     }
 
-    /// Minutes for nursing, ounces for hand feeding.
-    var step: Double { self == .handFed ? 0.5 : 1 }
+    /// What entries store: minutes for nursing, ounces for hand feeding.
     var usualAmount: Double { self == .handFed ? 2 : 15 }
-    var quickAmounts: [Double] { self == .handFed ? [1, 1.5, 2, 2.5, 3] : [5, 10, 15, 20, 30] }
 
-    func amountText(_ amount: Double) -> String {
-        guard isFeed, amount > 0 else { return "" }
-        return amount.formatted(.number.precision(.fractionLength(0...1))) + (self == .handFed ? " oz" : " min")
+    // What the screens show: minutes, or this phone's choice of ounces or millilitres.
+
+    func step(_ unit: VolumeUnit) -> Double { self == .handFed ? unit.step : 1 }
+    func quickAmounts(_ unit: VolumeUnit) -> [Double] { self == .handFed ? unit.quickAmounts : [5, 10, 15, 20, 30] }
+
+    func shown(_ stored: Double, in unit: VolumeUnit) -> Double {
+        self == .handFed && unit == .ml ? (stored * VolumeUnit.mlPerOunce).rounded() : stored
     }
+
+    func stored(_ shown: Double, in unit: VolumeUnit) -> Double {
+        self == .handFed && unit == .ml ? shown / VolumeUnit.mlPerOunce : shown
+    }
+
+    /// Takes an amount as shown, not as stored.
+    func text(_ shown: Double, in unit: VolumeUnit) -> String {
+        guard isFeed, shown > 0 else { return "" }
+        return shown.formatted(.number.precision(.fractionLength(0...1))) + (self == .handFed ? " \(unit.rawValue)" : " min")
+    }
+}
+
+/// How this phone shows hand feeds. Entries always store ounces, so each parent can choose their own.
+enum VolumeUnit: String, CaseIterable, Sendable {
+    case oz, ml
+
+    /// As bottles are marked: 2 oz is 60 ml.
+    static let mlPerOunce = 30.0
+
+    var step: Double { self == .oz ? 0.5 : 5 }
+    var quickAmounts: [Double] { self == .oz ? [1, 1.5, 2, 2.5, 3] : [30, 45, 60, 75, 90] }
 }
 
 struct LogEntry: Identifiable, Equatable, Sendable {
@@ -39,7 +62,7 @@ struct LogEntry: Identifiable, Equatable, Sendable {
     var at: Date
     var by: String
 
-    var amountText: String { kind.amountText(amount) }
+    func amountText(in unit: VolumeUnit) -> String { kind.text(kind.shown(amount, in: unit), in: unit) }
 }
 
 struct Day: Identifiable, Equatable, Sendable {
@@ -49,6 +72,8 @@ struct Day: Identifiable, Equatable, Sendable {
     var id: Date { start }
     var feeds: Int { entries.count { $0.kind.isFeed } }
     var diapers: Int { entries.count - feeds }
+    /// The order it happened in, for reading down the screen.
+    var oldestFirst: [LogEntry] { entries.reversed() }
 
     func title(today: Date, calendar: Calendar = .current) -> String {
         let days = calendar.dateComponents([.day], from: start, to: calendar.startOfDay(for: today)).day ?? 0

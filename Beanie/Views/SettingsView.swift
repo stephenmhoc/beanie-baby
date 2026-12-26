@@ -15,11 +15,21 @@ struct SettingsView: View {
     @State private var problem: String?
 
     var body: some View {
+        @Bindable var store = store
         NavigationStack {
             List {
                 Section {
                     field("Baby’s name", text: $babyName, prompt: "Add a name")
                     field("You", text: $myName, prompt: "Your name")
+                    LabeledContent("Hand fed in") {
+                        Picker("Hand fed in", selection: $store.unit) {
+                            ForEach(VolumeUnit.allCases, id: \.self) { Text($0.rawValue) }
+                        }
+                        .pickerStyle(.segmented)
+                        .fixedSize()
+                    }
+                    .font(.body.bold())
+                    .fontDesign(.rounded)
                 }
                 .listRowBackground(Color.card)
                 Section {

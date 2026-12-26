@@ -41,7 +41,11 @@ final class BeanieUITests: XCTestCase {
         XCTAssert(app.staticTexts["Saved Poop"].waitForNonExistence(timeout: 5))
 
         // Fix the feed: it was hand fed.
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Right'")).firstMatch.tap()
+        // It's the latest, so it's the last one, and on screen without scrolling.
+        let rights = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Right'"))
+        let latest = rights.element(boundBy: rights.count - 1)
+        XCTAssert(latest.isHittable)
+        latest.tap()
         XCTAssert(app.staticTexts["Edit feed"].waitForExistence(timeout: 5))
         app.buttons["Hand fed"].tap()
         app.buttons["3 oz"].tap()
@@ -78,5 +82,19 @@ final class BeanieUITests: XCTestCase {
         app.buttons["Done"].firstMatch.tap()
         XCTAssert(app.staticTexts["Olive today"].waitForExistence(timeout: 5))
         capture("9 named")
+
+        // Millilitres instead of ounces.
+        app.buttons["Settings"].tap()
+        XCTAssert(app.buttons["ml"].waitForExistence(timeout: 5))
+        app.buttons["ml"].tap()
+        app.buttons["Done"].firstMatch.tap()
+        app.buttons["Feed"].tap()
+        XCTAssert(app.buttons["Hand fed"].waitForExistence(timeout: 5))
+        app.buttons["Hand fed"].tap()
+        app.buttons["90 ml"].tap()
+        capture("10 ml")
+        app.buttons["Save"].tap()
+        XCTAssert(app.staticTexts["Saved Hand fed, 90 ml"].waitForExistence(timeout: 5))
+        capture("11 first entry")
     }
 }

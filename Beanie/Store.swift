@@ -34,6 +34,9 @@ final class Store {
     var problem: String?
 
     /// Who this phone logs as.
+    var unit: VolumeUnit {
+        didSet { defaults.set(unit.rawValue, forKey: "unit") }
+    }
     var myName: String {
         didSet { defaults.set(myName, forKey: "myName") }
     }
@@ -49,7 +52,7 @@ final class Store {
 
     private var context: NSManagedObjectContext { container.viewContext }
 
-    private static let model: NSManagedObjectModel = {
+    static let model: NSManagedObjectModel = {
         let url = Bundle(for: Baby.self).url(forResource: "Beanie", withExtension: "momd")!
         return NSManagedObjectModel(contentsOf: url)!
     }()
@@ -58,6 +61,7 @@ final class Store {
     init(inMemory: Bool = false, defaults: UserDefaults = .standard) {
         self.defaults = defaults
         myName = defaults.string(forKey: "myName") ?? ""
+        unit = defaults.string(forKey: "unit").flatMap(VolumeUnit.init) ?? .oz
         chosenBabyID = defaults.string(forKey: "babyID").flatMap(UUID.init)
         container = NSPersistentCloudKitContainer(name: "Beanie", managedObjectModel: Self.model)
 
@@ -85,9 +89,6 @@ final class Store {
         context.mergePolicy = NSMergePolicy.mergeByPropertyObjectTrump
         reload()
 
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-initCloudSchema") { initCloudSchema() }
-        #endif
         if !inMemory { watchCloud() }
 
         for name in [NSNotification.Name.NSPersistentStoreRemoteChange, NSManagedObjectContext.didMergeChangesObjectIDsNotification] {
@@ -178,18 +179,6 @@ final class Store {
 
     func stopChecking() { isCheckingCloud = false }
 
-    #if DEBUG
-    /// Writes every record type and field to CloudKit's Development environment, ready to deploy to Production.
-    private func initCloudSchema() {
-        do {
-            try container.initializeCloudKitSchema()
-            print("SCHEMA PASS")
-        } catch {
-            print("SCHEMA FAIL \(error)")
-        }
-    }
-    #endif
-
     // MARK: Babies
 
     var baby: Baby? {
@@ -273,7 +262,7 @@ final class Store {
     }
 
     private func describe(_ entry: LogEntry) -> String {
-        [entry.kind.name, entry.amountText].filter { !$0.isEmpty }.joined(separator: ", ")
+        [entry.kind.name, entry.amountText(in: unit)].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     private func insert(_ entry: LogEntry) {

@@ -63,6 +63,7 @@ build() {
   [[ $(plutil -extract CKSharingSupported raw "$app/Info.plist") == true ]] || die "invite links wouldn't open the app"
   signed=$(codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -convert json -r -o - -)
   [[ $signed == *"$CLOUD"* ]] || die "the app isn't signed for the iCloud container $CLOUD"
+  [[ $signed == *'"InProcessOneTimeLinks"'* ]] || die "the app isn't signed for one-time invite links, and sending one would crash it"
   [[ $signed == *'"aps-environment" : "production"'* ]] || die "the app isn't signed for push notifications"
   [[ $signed == *'"com.apple.developer.icloud-container-environment" : "Production"'* ]] || die "the app isn't signed for iCloud's Production environment"
   echo "archived and signed: $(plutil -extract CFBundleShortVersionString raw "$app/Info.plist") ($BUILD)"

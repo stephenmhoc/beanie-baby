@@ -40,6 +40,8 @@ targets:
         aps-environment: development
         com.apple.developer.icloud-services: [CloudKit]
         com.apple.developer.icloud-container-identifiers: [iCloud.com.merimerimeri.BeanieBaby]
+        # One-time invite links: without it, making one crashes the app.
+        com.apple.developer.icloud-extended-share-access: [InProcessOneTimeLinks]
   BeanieTests:
     type: bundle.unit-test
     platform: iOS
@@ -60,3 +62,9 @@ schemes:
   Beanie:
     build: {targets: {Beanie: all, BeanieTests: [test], BeanieUITests: [test]}}
     test: {targets: [BeanieTests, BeanieUITests]}
+  # Run by hand to write the iCloud schema: README.md, Releasing.
+  CloudSchema:
+    build: {targets: {Beanie: all, BeanieTests: [test]}}
+    test:
+      targets: [BeanieTests]
+      environmentVariables: {CLOUD_SCHEMA: "1"}

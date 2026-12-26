@@ -1,0 +1,54 @@
+import CloudKit
+import CoreData
+import Foundation
+import Testing
+@testable import Beanie
+
+/// Not a test of the app: writes every record type to CloudKit's Development environment, sharing's included,
+/// ready to deploy to Production. It uses a throwaway store and removes the log it shares. See README.md.
+@MainActor struct CloudSchema {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["CLOUD_SCHEMA"] == "1"), .timeLimit(.minutes(3)))
+    func write() async throws {
+        let cloud = CKContainer(identifier: Store.cloudContainerID)
+        try #require(try await cloud.accountStatus() == .available, "This device isn't signed in to iCloud")
+
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let description = NSPersistentStoreDescription(url: folder.appending(path: "schema.sqlite"))
+        description.cloudKitContainerOptions = NSPersistentCloudKitContainerOptions(containerIdentifier: Store.cloudContainerID)
+        description.setOption(true as NSNumber, forKey: NSPersistentHistoryTrackingKey)
+        description.setOption(true as NSNumber, forKey: NSPersistentStoreRemoteChangeNotificationPostOptionKey)
+        description.shouldAddStoreAsynchronously = false
+        let container = NSPersistentCloudKitContainer(name: "Schema", managedObjectModel: Store.model)
+        container.persistentStoreDescriptions = [description]
+        var failure: Error?
+        container.loadPersistentStores { failure = $1 }
+        if let failure { throw failure }
+
+        try container.initializeCloudKitSchema()
+        print("SCHEMA PASS records")
+
+        let baby = Baby(context: container.viewContext)
+        baby.id = UUID()
+        baby.name = "Schema"
+        baby.createdAt = .now
+        let entry = Entry(context: container.viewContext)
+        entry.id = UUID()
+        entry.kind = Kind.pee.rawValue
+        entry.at = .now
+        entry.baby = baby
+        try container.viewContext.save()
+
+        let share = try await container.share([baby], to: nil).1
+        let guest = CKShare.Participant.oneTimeURLParticipant()
+        guest.permission = .readWrite
+        share.addParticipant(guest)
+        let store = try #require(container.persistentStoreCoordinator.persistentStores.first)
+        let saved = try await container.persistUpdatedShare(share, in: store)
+        #expect(saved.oneTimeURL(for: guest.participantID) != nil)
+        print("SCHEMA PASS sharing, one-time link made:", saved.oneTimeURL(for: guest.participantID) != nil)
+
+        _ = try await container.purgeObjectsAndRecordsInZone(with: share.recordID.zoneID, in: store)
+        print("SCHEMA PASS cleaned up")
+    }
+}
