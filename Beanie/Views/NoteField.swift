@@ -9,7 +9,7 @@ struct NoteDraft: Equatable {
     static let nursing = ["Bad latch", "Good latch", "Sleepy", "Fussy", "Spit up", "Sore"]
     static let byHand = ["Spit up", "Sleepy", "Fussy", "Gassy", "Slow", "Didn’t finish"]
     static let pee = ["Dark", "Small", "Big", "Leaked", "Rash"]
-    static let poop = ["Runny", "Hard", "Green", "Yellow", "Small", "Big", "Blowout", "Rash"]
+    static let poop = ["Runny", "Hard", "Green", "Yellow", "Brown", "Small", "Big", "Blowout", "Rash"]
     private static let all = Set(nursing + byHand + pee + poop + ["Tar"])
 
     /// Tar is what the first days bring, so it's first then and last once it would be odd.
@@ -22,7 +22,7 @@ struct NoteDraft: Equatable {
         let isNew = stage.map { $0.rawValue <= Stage.thirdDay.rawValue } ?? true
         if kind == .poop { return isNew ? ["Tar"] + poop : poop + ["Tar"] }
         // Not yet known, or both: what's most worth noting about either.
-        return (isNew ? ["Tar"] : []) + ["Runny", "Hard", "Green", "Yellow", "Blowout", "Rash"] + (isNew ? [] : ["Tar"])
+        return (isNew ? ["Tar"] : []) + ["Runny", "Hard", "Green", "Yellow", "Brown", "Blowout", "Rash"] + (isNew ? [] : ["Tar"])
     }
 
     init(_ note: String? = nil) {
@@ -112,7 +112,7 @@ struct NoteField: View {
 
     /// Notes that name a colour show it.
     private static let colors: [String: Color] = [
-        "Green": Color(red: 0.37, green: 0.61, blue: 0.29), "Yellow": Color(red: 0.95, green: 0.76, blue: 0.19), "Tar": Color(red: 0.16, green: 0.15, blue: 0.13),
+        "Green": Color(red: 0.37, green: 0.61, blue: 0.29), "Yellow": Color(red: 0.95, green: 0.76, blue: 0.19), "Brown": Color(red: 0.52, green: 0.33, blue: 0.17), "Tar": Color(red: 0.16, green: 0.15, blue: 0.13),
     ]
 }
 

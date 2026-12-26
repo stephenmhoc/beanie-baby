@@ -87,6 +87,7 @@ struct SettingsView: View {
                     }
                     .disabled(store.isSyncing || isWorking)
                     NavigationLink("Siri") { SiriView() }.bold()
+                    NavigationLink("Muse") { MuseView() }.bold()
                 } footer: {
                     if let syncProblem { Text(syncProblem) }
                 }

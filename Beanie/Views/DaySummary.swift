@@ -17,9 +17,6 @@ struct DaySummary: View {
         }
         .fontDesign(.rounded)
         .padding(.vertical, 8)
-        // VoiceOver doesn't see what's in the page's large title, so it's said here.
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel([day.title(today: store.today), Self.age(born: store.born, on: day.start)].compactMap(\.self).joined(separator: ", "))
     }
 
     private func fact(_ count: Int, _ name: String, _ color: Color, _ shades: Shades, _ marks: [Day.Mark], _ slots: Int, _ details: [Day.Detail]) -> some View {
@@ -48,7 +45,7 @@ struct DaySummary: View {
     }
 
     /// "9 days old", the way it's said at that age.
-    static func age(born: Date?, on date: Date, calendar: Calendar = .current) -> String? {
+    nonisolated static func age(born: Date?, on date: Date, calendar: Calendar = .current) -> String? {
         guard let born else { return nil }
         let (birth, day) = (calendar.startOfDay(for: born), calendar.startOfDay(for: date))
         guard birth <= day, let days = calendar.dateComponents([.day], from: birth, to: day).day,

@@ -63,7 +63,7 @@ final class Store {
     @ObservationIgnored let container: NSPersistentCloudKitContainer
     @ObservationIgnored private var privateStore: NSPersistentStore?
     @ObservationIgnored private var sharedStore: NSPersistentStore?
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored private var undoAction: (() -> Void)?
     @ObservationIgnored private var observers: [Task<Void, Never>] = []
     @ObservationIgnored private var willReload = false
@@ -184,9 +184,12 @@ final class Store {
         return failedSyncs.isEmpty ? nil : "Saved on this phone. Not synced yet."
     }
 
+    /// Whether the last time anyone asked, both databases answered.
+    @ObservationIgnored private var gotAnswer = false
+
     /// Asks iCloud right now for whatever the others logged, and hands over what's waiting here.
-    /// False when it didn't answer in time; it keeps trying by itself.
-    func syncNow(within seconds: Double = 15) async -> Bool {
+    /// False when it didn't answer in time; it keeps trying by itself. Those who only read needn't wait for what's still being sent.
+    func syncNow(within seconds: Double = 15, sending: Bool = true) async -> Bool {
         guard feedsWidgets else {
             lastSynced = .now
             return true
@@ -195,14 +198,16 @@ final class Store {
         if isSyncing {
             // Someone already asked: the same answer will do.
             while isSyncing, Date.now < start + seconds { try? await Task.sleep(for: .milliseconds(200)) }
-            return !isSyncing && failedSyncs.isEmpty && !isSending
+            return !isSyncing && gotAnswer && failedSyncs.isEmpty && !(sending && isSending)
         }
         isSyncing = true
+        gotAnswer = false
         // What went wrong earlier says nothing about now, unless now brings no answer.
         let earlier = failedSyncs
         failedSyncs = []
         defer {
-            if failedSyncs.isEmpty, !stores.allSatisfy({ answered.contains($0.identifier) }) { failedSyncs = earlier }
+            gotAnswer = stores.allSatisfy { answered.contains($0.identifier) }
+            if failedSyncs.isEmpty, !gotAnswer { failedSyncs = earlier }
             isSyncing = false
         }
         answered = []
@@ -216,7 +221,7 @@ final class Store {
         NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: NSObject())
         while Date.now < start + seconds {
             if !failedSyncs.isEmpty { return false }
-            if !isSending, stores.allSatisfy({ answered.contains($0.identifier) }) { return true }
+            if !(sending && isSending), stores.allSatisfy({ answered.contains($0.identifier) }) { return true }
             try? await Task.sleep(for: .milliseconds(200))
         }
         return false
@@ -375,7 +380,12 @@ final class Store {
         guard baby != nil else { return nil }
         let kind = kind ?? log.nextFeed
         let entry = LogEntry(kind: kind, amount: kind.isFeed ? amount.map { kind.stored($0, in: unit) } ?? log.lastAmount(kind, unit: unit) : 0, at: at, by: myName)
-        guard add(entry) else { return nil }
+        return quickAdd([entry])
+    }
+
+    /// Adds what was logged outside the app, all or nothing, and says so.
+    func quickAdd(_ entries: [LogEntry]) -> String? {
+        guard baby != nil, entries.count == 1 ? add(entries[0]) : add(imported: entries) else { return nil }
         // Usually nobody has the app open, so ask for the time to send it on to the others.
         let app = UIApplication.shared
         var task = UIBackgroundTaskIdentifier.invalid
@@ -390,7 +400,7 @@ final class Store {
             try? await Task.sleep(for: .seconds(20))
             end()
         }
-        return "Saved \(describe(entry))"
+        return "Saved \(entries.map(describe).joined(separator: ". Saved "))"
     }
 
     /// `original` is what the person started from, which may no longer be what's here.

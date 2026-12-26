@@ -100,8 +100,8 @@ struct TodaySoFar: AppIntent {
 
 extension Store {
     /// What the others logged a moment ago belongs in the answer, but nobody waits long for one.
-    fileprivate static func fresh() async -> (Store, Bool) {
-        let isFresh = await live.syncNow(within: 4)
+    static func fresh(within seconds: Double = 4) async -> (Store, Bool) {
+        let isFresh = await live.syncNow(within: seconds, sending: false)
         // What just arrived takes a moment to get from the database to the log.
         try? await Task.sleep(for: .milliseconds(300))
         live.reread()

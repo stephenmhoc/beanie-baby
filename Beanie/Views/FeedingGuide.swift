@@ -76,8 +76,8 @@ struct FeedingGuide: View {
                 }
             }
             section("How often, first two months") {
-                LabeledContent("Breastfed", value: "8–12 times a day").bold()
-                LabeledContent("Formula", value: "6–10 times a day").bold()
+                often("Breastfed", 8...12)
+                often("Formula", 6...10)
             }
             section("Hungry or full?") {
                 fact("Hungry", "Hands to mouth, smacking lips, turning toward the breast, fussing. Crying comes late.")
@@ -122,6 +122,27 @@ struct FeedingGuide: View {
             Text(title).font(.title3.weight(.heavy)).fontDesign(.rounded).foregroundStyle(.ink).textCase(nil)
         }
         .listRowBackground(Color.card)
+    }
+
+    private func often(_ name: String, _ times: ClosedRange<Int>) -> some View {
+        HStack {
+            Text(name).bold()
+            Spacer()
+            VStack(alignment: .trailing) {
+                Text("Every \(Self.hours(times))").bold().foregroundStyle(.feedText)
+                Text("\(times.lowerBound)–\(times.upperBound) times a day").font(.caption).foregroundStyle(.quiet)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// 8 to 12 times a day is every 2–3 hours, to the half hour.
+    static func hours(_ times: ClosedRange<Int>) -> String {
+        func text(_ times: Int) -> String {
+            let halves = Int((48 / Double(times)).rounded())
+            return "\(halves / 2)\(halves % 2 == 1 ? "½" : "")"
+        }
+        return "\(text(times.upperBound))–\(text(times.lowerBound)) hours"
     }
 
     private func fact(_ title: String, _ text: String) -> some View {

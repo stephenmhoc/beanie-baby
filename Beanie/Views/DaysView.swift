@@ -62,15 +62,17 @@ struct DayView: View {
     @Environment(Store.self) private var store
     let date: Date
     @State private var draft: Draft?
+    @State private var isScrolled = false
 
     var body: some View {
         let day = store.log.day(date)
         let topOffs = day.topOffs
         let feeds = Dictionary(day.sittings.enumerated().flatMap { index, feed in feed.map { ($0.id, index) } }, uniquingKeysWith: { first, _ in first })
         List {
-            if !day.entries.isEmpty {
-                Section { DaySummary(day: day) }
-                    .listRowBackground(Color.card)
+            Section {
+                if !day.entries.isEmpty { DaySummary(day: day).listRowBackground(Color.card) }
+            } header: {
+                header(day)
             }
             Section {
                 ForEach(Array(day.entries.enumerated()), id: \.element.id) { index, entry in
@@ -93,18 +95,12 @@ struct DayView: View {
         .scrollContentBackground(.hidden)
         .background(.ground)
         .navigationTitle(day.title(today: store.today))
-        .toolbarTitleDisplayMode(.inlineLarge)
+        .toolbarTitleDisplayMode(.inline)
+        // The page has its own header, which leaves together with it. The bar takes over once that has scrolled away.
         .toolbar {
-            ToolbarItem(placement: .largeTitle) {
-                HStack(spacing: 8) {
-                    Text(day.title(today: store.today)).font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 8)
-                    if let age = DaySummary.age(born: store.born, on: day.start) {
-                        Text(age).font(.subheadline.weight(.bold)).foregroundStyle(.quiet).lineLimit(1).fixedSize()
-                        Image(.mascot).resizable().frame(width: 38, height: 40).accessibilityHidden(true)
-                    }
-                }
-                .fontDesign(.rounded)
+            ToolbarItem(placement: .principal) {
+                Text(day.title(today: store.today)).font(.headline).fontDesign(.rounded).opacity(isScrolled ? 1 : 0)
+                    .accessibilityHidden(!isScrolled).accessibilityAddTraits(.isHeader)
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -112,6 +108,25 @@ struct DayView: View {
         }
         .animation(.snappy, value: store.toast)
         .entrySheet($draft)
+    }
+
+    private func header(_ day: Day) -> some View {
+        HStack(spacing: 8) {
+            Text(day.title(today: store.today)).font(.largeTitle.bold()).foregroundStyle(.ink).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            if let age = DaySummary.age(born: store.born, on: day.start) {
+                Text(age).font(.subheadline.weight(.bold)).foregroundStyle(.quiet).lineLimit(1).fixedSize()
+                    // The day needs the room more.
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                Image(.mascot).resizable().frame(width: 38, height: 40).accessibilityHidden(true)
+            }
+        }
+        .fontDesign(.rounded)
+        .textCase(nil)
+        .onScrollVisibilityChange(threshold: 0.2) { isVisible in
+            withAnimation(.easeOut(duration: 0.15)) { isScrolled = !isVisible }
+        }
+        .listRowInsets(.init(top: 0, leading: 0, bottom: 8, trailing: 0))
     }
 
     /// What ties an entry to the next one down.

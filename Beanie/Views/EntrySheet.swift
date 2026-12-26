@@ -55,10 +55,11 @@ struct Draft: Identifiable, Equatable {
         set(group, to: max(step, (up ? (steps + 0.01).rounded(.down) + 1 : (steps - 0.01).rounded(.up) - 1) * step))
     }
 
-    /// Someone who changes the other kind's amount on a feed they're editing means it was that kind. Otherwise saving would drop it.
+    /// Someone who changes the other kind's amount means it was that kind. Otherwise saving would drop it.
+    /// A new feed has yet to say which milk or side, so that isn't guessed.
     mutating func set(_ group: Group, to amount: Double) {
         self[keyPath: group.amount] = amount
-        if original != nil, kind?.isHandFed != (group == .handFed) { kind = group == .handFed ? milk : side }
+        if let kind, kind.isHandFed != (group == .handFed) { self.kind = original == nil ? nil : group == .handFed ? milk : side }
     }
 
     func canGoDown(_ group: Group) -> Bool {
@@ -92,7 +93,7 @@ extension Draft {
     }
 }
 
-/// A new entry is saved by tapping what it was. One being changed has a Save button.
+/// Tap what it was, then Save.
 struct EntrySheet: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -103,6 +104,8 @@ struct EntrySheet: View {
     @State private var showsGuide = false
     @State private var showsNote: Bool
     @State private var isSaved = false
+    @State private var pickedAt: Date?
+    @Environment(\.scenePhase) private var scenePhase
 
     init(draft: Draft) {
         _draft = State(initialValue: draft)
@@ -112,7 +115,7 @@ struct EntrySheet: View {
     private var isEditing: Bool { draft.original != nil }
 
     var body: some View {
-        Blanket(hem: draft.isFeed ? .hemFeed : .hemDiaper, rib: draft.isFeed ? .hemFeedRib : .hemDiaperRib, isOpen: $isOpen) { dismiss() } header: {
+        Blanket(hem: draft.isFeed ? .hemFeed : .hemDiaper, rib: draft.isFeed ? .hemFeedRib : .hemDiaperRib, isOpen: $isOpen, isHeld: !isEditing && draft.kind != nil) { dismiss() } header: {
             header
         } content: {
             if draft.isFeed {
@@ -152,8 +155,9 @@ struct EntrySheet: View {
                 .padding(.top, 4)
             }
             if let problem { Text(problem).font(.callout.bold()).foregroundStyle(.red) }
-            if isEditing {
-                HStack(spacing: 10) {
+        } footer: {
+            HStack(spacing: 10) {
+                if isEditing {
                     Button("Delete", systemImage: "trash", role: .destructive, action: delete)
                         .labelStyle(.iconOnly)
                         .buttonStyle(.plain)
@@ -162,15 +166,23 @@ struct EntrySheet: View {
                         .frame(width: 64, height: 64)
                         .contentShape(.circle)
                         .glassEffect(.regular.interactive(), in: .circle)
-                    Button("Save") { save() }
-                        .font(.title2.weight(.heavy))
-                        .buttonStyle(Pillow(isFeed: draft.isFeed, isOn: true, height: 68))
                 }
+                Button("Save") { save() }
+                    .font(.title2.weight(.heavy))
+                    .buttonStyle(Pillow(isFeed: draft.isFeed, isOn: true, height: 68))
+                    .disabled(draft.kind == nil)
+                    // Faded over glass, it would take on whatever is behind.
+                    .background(draft.kind == nil ? .ground : .clear, in: .rect(cornerRadius: 26, style: .continuous))
             }
         }
         .fontDesign(.rounded)
         .foregroundStyle(.ink)
         .sensoryFeedback(.selection, trigger: draft.kind)
+        .onChange(of: draft.kind) { pickedAt = draft.kind == nil ? nil : .now }
+        // Picked, put aside and saved much later, it still happened when it was picked.
+        .onChange(of: scenePhase) {
+            if scenePhase == .active, !isEditing, draft.time == nil, let pickedAt, pickedAt < .now - 300 { draft.time = pickedAt }
+        }
         .sheet(isPresented: $showsGuide) { FeedingGuide.Sheet() }
         // A feed asked for by a widget or Siri waits for this one, unless this is it.
         .onAppear { store.isEntering = true }
@@ -259,7 +271,7 @@ struct EntrySheet: View {
 
     private var note: some View {
         NoteField(note: $draft.note, choices: NoteDraft.choices(for: isEditing ? draft.kind : nil, isFeed: draft.isFeed, stage: store.log.stage()),
-                  more: draft.kind == nil && !draft.isFeed ? NoteDraft.pee + NoteDraft.poop : [],
+                  more: !isEditing && !draft.isFeed ? NoteDraft.pee + NoteDraft.poop : [],
                   fill: field, picked: draft.isFeed ? .feedText : .diaperText, startsWriting: draft.isFeed || !draft.note.words.isEmpty)
     }
 
@@ -286,8 +298,8 @@ struct EntrySheet: View {
         .background(isOther(group) ? .blockOther : .blockFeed, in: .rect(cornerRadius: 30, style: .continuous))
     }
 
-    /// The amount it offers isn't this feed's. It's only there in case it was logged as the wrong kind.
-    private func isOther(_ group: Draft.Group) -> Bool { isEditing && (draft.kind?.isHandFed == true) != (group == .handFed) }
+    /// The amount it offers isn't this feed's. It's only there in case it was the other kind after all.
+    private func isOther(_ group: Draft.Group) -> Bool { draft.kind.map { $0.isHandFed != (group == .handFed) } ?? false }
 
     /// For each part by itself: fading a whole block with glass in it leaves nothing there that can be tapped.
     private func strength(_ group: Draft.Group) -> Double { isOther(group) ? 0.55 : 1 }
@@ -337,12 +349,9 @@ struct EntrySheet: View {
     }
 
     private func button(_ kind: Kind, art: CGFloat, spacing: CGFloat, height: CGFloat) -> some View {
-        // A new entry isn't anything until one is touched. That one stays filled while the sheet goes: a quick tap is over before it shows.
-        let isOn = (isEditing || isSaved) && kind == draft.kind
-        return Button {
-            draft.kind = kind
-            if !isEditing { save() }
-        } label: {
+        // A new entry isn't anything until one is tapped.
+        let isOn = kind == draft.kind
+        return Button { draft.kind = kind } label: {
             VStack(spacing: spacing) {
                 KindArt(kind: kind, size: art)
                 Text(kind == .bothSides ? "Both" : kind.name).font(.title3.weight(.heavy))
@@ -350,7 +359,6 @@ struct EntrySheet: View {
         }
         .buttonStyle(Pillow(isFeed: kind.isFeed, isOn: isOn, height: height))
         .accessibilityAddTraits(isOn ? .isSelected : [])
-        .accessibilityHint(isEditing ? "" : "Saves")
     }
 
     private func delete() {
@@ -365,15 +373,7 @@ struct EntrySheet: View {
         guard !isSaved, isOpen, let entry = draft.entry(by: store.myName) else { return }
         if isEditing ? store.update(entry, from: draft.original) : store.add(entry) {
             isSaved = true
-            if isEditing {
-                isOpen = false
-            } else {
-                // Long enough to see which one it was.
-                Task {
-                    try? await Task.sleep(for: .seconds(0.12))
-                    isOpen = false
-                }
-            }
+            isOpen = false
             return
         }
         // Still open, so nothing typed is lost. An alert couldn't appear over this sheet.

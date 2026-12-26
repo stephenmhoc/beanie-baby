@@ -15,20 +15,25 @@ extension View {
 }
 
 /// An entry sheet: a blanket with a knitted hem, and the baby asleep under it.
-struct Blanket<Header: View, Content: View>: View {
+struct Blanket<Header: View, Content: View, Footer: View>: View {
     let hem: Color
     let rib: Color
     /// Set to false to put it away. The screen behind is told once it's gone.
     @Binding var isOpen: Bool
+    /// With something picked but not saved, a stray tap beside the sheet doesn't put it away.
+    let isHeld: Bool
     let onClosed: () -> Void
     @ViewBuilder let header: Header
     @ViewBuilder let content: Content
+    /// Stays in sight, however long the rest is.
+    @ViewBuilder let footer: Footer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isShown = false
     @State private var isUp = false
-    /// Not before it has come to rest: the second tap of a double tap on Feed would save one.
+    /// Not before it has come to rest: the second tap of a double tap on Feed would pick one.
     @State private var isReady = false
-    @State private var height: CGFloat = 700
+    @State private var height: CGFloat = 780
+    @State private var footerHeight: CGFloat = 68
     /// From the top of the screen's safe area to its bottom edge.
     @State private var room: CGFloat = 790
     /// Down to the hat, when the sheet needs the room.
@@ -41,7 +46,7 @@ struct Blanket<Header: View, Content: View>: View {
             Color.dim
                 .ignoresSafeArea()
                 .opacity(isShown ? 1 : 0)
-                .onTapGesture { if isReady { isOpen = false } }
+                .onTapGesture { if isReady, !isHeld { isOpen = false } }
                 .accessibilityHidden(true)
             ScrollView {
                 blanket
@@ -59,6 +64,7 @@ struct Blanket<Header: View, Content: View>: View {
             .scrollDismissesKeyboard(.interactively)
             .scrollClipDisabled(pull > 0 || !isReady || !isShown)
             .frame(maxHeight: height)
+            .overlay(alignment: .bottom) { bar }
             .offset(y: isShown || reduceMotion ? pull : height + 60)
             .opacity(isShown || !reduceMotion ? 1 : 0)
             .allowsHitTesting(isReady && isOpen)
@@ -88,6 +94,23 @@ struct Blanket<Header: View, Content: View>: View {
         }
     }
 
+    /// Lies in the room the blanket leaves for it. With more above than fits, that scrolls away under it.
+    private var bar: some View {
+        footer
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footerHeight = $0 }
+            .padding(.top, 14)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 26)
+            .background {
+                LinearGradient(stops: [.init(color: .ground.opacity(0), location: 0), .init(color: .ground.opacity(0.96), location: 0.3)], startPoint: .top, endPoint: .bottom)
+                    .clipShape(.rect(bottomLeadingRadius: 38, bottomTrailingRadius: 38, style: .continuous))
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+                    .opacity(height > room + 1 ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
+    }
+
     private static var hat: CGFloat { 50 }
     private static var face: CGFloat { 118 }
     private var peek: CGFloat { isTuckedIn ? Self.hat : Self.face }
@@ -95,7 +118,7 @@ struct Blanket<Header: View, Content: View>: View {
     /// The whole face, if everything still fits below it.
     private func tuckIn() { isTuckedIn = height - peek + Self.face > room }
 
-    /// What's knitted is solid: the hem, and the buttons that save. The rest is glass, with the screen behind it showing through.
+    /// What's knitted is solid: the hem, and the buttons for what it was and to save it. The rest is glass, with the screen behind it showing through.
     private var blanket: some View {
         ZStack(alignment: .top) {
             Image(.mascot)
@@ -110,6 +133,7 @@ struct Blanket<Header: View, Content: View>: View {
                 VStack(spacing: 12) {
                     header.contentShape(.rect).gesture(pulling)
                     content
+                    Color.clear.frame(height: footerHeight)
                 }
                 .padding(.top, 32)
                 .padding(.horizontal, 16)
@@ -127,11 +151,11 @@ struct Blanket<Header: View, Content: View>: View {
             .padding(.top, peek)
         }
         // Beside the baby there's nothing but the screen behind, and tapping that closes it.
-        .background(alignment: .top) { Color.clear.frame(height: peek).contentShape(.rect).onTapGesture { isOpen = false }.accessibilityHidden(true) }
+        .background(alignment: .top) { Color.clear.frame(height: peek).contentShape(.rect).onTapGesture { if !isHeld { isOpen = false } }.accessibilityHidden(true) }
         .animation(isReady ? .spring(duration: 0.45, bounce: 0.25) : nil, value: isTuckedIn)
     }
 
-    /// By the hem or the title. Lower down, letting go over a button would save something.
+    /// By the hem or the title. Lower down, letting go over a button would pick something.
     private var pulling: some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .updating($isPulling) { _, isPulling, _ in isPulling = true }

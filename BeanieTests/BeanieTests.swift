@@ -30,6 +30,11 @@ struct LogTests {
         #expect(log.day(date(24, 12), calendar: calendar).entries.isEmpty)
     }
 
+    @Test func guideDoesTheMath() {
+        #expect(FeedingGuide.hours(8...12) == "2–3 hours")
+        #expect(FeedingGuide.hours(6...10) == "2½–4 hours")
+    }
+
     @Test func guideSpeaksThisPhonesUnit() {
         #expect(FeedingGuide.ages.map { $0.each(.oz) } == ["2–10 ml", "5–15 ml", "1 oz", "1–2 oz", "2–3 oz", "3–4 oz", "3–4 oz"])
         #expect(FeedingGuide.ages.map { $0.each(.ml) } == ["2–10 ml", "5–15 ml", "30 ml", "30–60 ml", "60–90 ml", "90–120 ml", "90–120 ml"])
@@ -335,6 +340,110 @@ struct FeedTests {
     }
 }
 
+struct MuseTests {
+    private let now = date(26, 14, 30)
+    private func read(_ text: String) throws -> [MuseLine] { try MuseLine.read(text, now: now, calendar: calendar) }
+
+    @Test func putsTheLogInWords() {
+        let log = Log([
+            LogEntry(kind: .left, amount: 15, at: date(26, 13), by: "Mom", note: "Bad latch\nsleepy"),
+            LogEntry(kind: .formula, amount: 2, at: date(26, 13, 20), by: "Dad"),
+            LogEntry(kind: .both, at: date(25, 23), by: "Dad"),
+            LogEntry(kind: .pee, at: date(23, 9), by: "Dad"),
+        ], born: date(17, 3), calendar: calendar)
+        #expect(log.text(unit: .ml, now: now, calendar: calendar) == """
+        Baby log as of Sat, Dec 26 at 2:30 PM EST, 2026.
+        The baby is 9 days old.
+        Last feed: Nursed left 15 min, Sat, Dec 26 at 1:00 PM; topped off with Formula 60 ml, Sat, Dec 26 at 1:20 PM.
+        Last diaper: Pee and poop, Fri, Dec 25 at 11:00 PM.
+
+        Each day. A feed with a top-off is one feed, though it’s listed under both breast and hand fed:
+        Sat, Dec 26 so far: 1 feed, 0 diapers (1 breast, 15 min; 1 hand fed, 60 ml; 1 with a top-off)
+        Fri, Dec 25: 0 feeds, 1 diaper (1 wet; 1 poop)
+        Thu, Dec 24: 0 feeds, 0 diapers
+        Wed, Dec 23 (the log starts this day): 0 feeds, 1 diaper (1 wet; 0 poop)
+
+        Last 48 hours, newest first:
+        Sat, Dec 26 at 1:20 PM: Formula 60 ml (top-off)
+        Sat, Dec 26 at 1:00 PM: Nursed left 15 min. Note: Bad latch sleepy
+        Fri, Dec 25 at 11:00 PM: Pee and poop
+        """)
+        #expect(Log().text(unit: .oz, now: now, calendar: calendar).hasSuffix("Nothing logged yet."))
+        // The second side is no top-off.
+        let both = Log([LogEntry(kind: .left, amount: 10, at: date(26, 13), by: ""), LogEntry(kind: .right, amount: 8, at: date(26, 13, 12), by: "")], calendar: calendar)
+            .text(unit: .oz, now: now, calendar: calendar)
+        #expect(both.contains("1:00 PM; then Nursed right 8 min") && both.contains("(same feed as the one before)") && !both.contains("topped off"))
+    }
+
+    @Test func noticesEveryChange() {
+        let entry = LogEntry(kind: .left, amount: 15, at: now, by: "Mom")
+        var (longer, noted) = (entry, entry)
+        longer.amount = 16
+        noted.note = "Tar"
+        #expect(Set([Log(), Log([entry]), Log([longer]), Log([noted])].map(\.fingerprint) + [Log([entry], born: now).fingerprint]).count == 5)
+        #expect(Log([entry]).fingerprint == Log([entry]).fingerprint)
+    }
+
+    @Test func readsWhatMuseWrites() throws {
+        #expect(try read("Beanie log: 2026-12-26 14:10 formula 3 oz") == [MuseLine(kind: .formula, amount: 3, at: date(26, 14, 10), note: nil)])
+        #expect(try read("\n**Beanie log:** 2026-12-26 09:05 Breast milk 60\u{A0}ml - spit up a little**") == [MuseLine(kind: .breastMilk, amount: 2, at: date(26, 9, 5), note: "spit up a little")])
+        #expect(try read("beanie log: 2026-12-26 04:50 both sides 20 mins\nBeanie log: 2026-12-26 5:15 pee and poop.").map(\.kind) == [.bothSides, .both])
+        #expect(try read("Beanie log: now formula 3 oz - spit up").first == MuseLine(kind: .formula, amount: 3, at: now, note: "spit up"))
+        // A clock that runs a little ahead.
+        #expect(try read("Beanie log: 2026-12-26 14:33 pee").first?.at == date(26, 14, 33))
+    }
+
+    @Test func theSameLineIsTheSameEntryOnEveryPhone() {
+        func line(_ kind: Kind, _ minute: Int) -> MuseLine { MuseLine(kind: kind, amount: 0, at: date(26, 14, minute), note: nil) }
+        #expect(line(.pee, 10).id == line(.pee, 10).id)
+        #expect(Set([line(.pee, 10).id, line(.pee, 11).id, line(.poop, 10).id]).count == 3)
+    }
+
+    @Test func theHourThatComesTwiceIsTheLaterOne() throws {
+        let first = calendar.date(from: DateComponents(year: 2026, month: 11, day: 1, hour: 1, minute: 30))!
+        func at(_ now: Date) throws -> Date? { try MuseLine.read("Beanie log: 2026-11-01 01:30 pee", now: now, calendar: calendar).first?.at }
+        #expect(try at(first + 600) == first)
+        #expect(try at(first + 4200) == first + 3600)
+    }
+
+    @Test func refusesWhatIsNotExactlyRight() {
+        func unclear(_ problem: MuseLine.Problem) -> Bool { if case .unclear = problem { true } else { false } }
+        func time(_ problem: MuseLine.Problem) -> Bool { if case .time = problem { true } else { false } }
+        func amount(_ problem: MuseLine.Problem) -> Bool { if case .amount = problem { true } else { false } }
+        func noLine(_ problem: MuseLine.Problem) -> Bool { problem == .noLine }
+        let line = "2026-12-26 14:10"
+        let cases: [(String, (MuseLine.Problem) -> Bool)] = [
+            ("Baby log as of Sat, Dec 26", noLine),
+            ("Okay, I won’t log Beanie log: \(line) formula 3 oz.", noLine),
+            ("Beanie log: formula 3 oz", unclear),
+            ("Beanie log: \(line) formula 3 oz or 4", unclear),
+            ("Beanie log: \(line) formula 3 oz - or 2 oz?", unclear),
+            ("Beanie log: \(line) left 15 min - right 10 min", unclear),
+            ("Beanie log: \(line) pee Beanie log: \(line) poop", unclear),
+            ("Beanie log: \(line) pee...", unclear),
+            (Array(repeating: "Beanie log: \(line) pee", count: 5).joined(separator: "\n"), { $0 == .tooMany }),
+            ("Beanie log: \(line) pee 3 oz", unclear),
+            ("Beanie log: \(line) formula", amount),
+            ("Beanie log: \(line) formula 15 min", amount),
+            ("Beanie log: \(line) left 3 oz", amount),
+            ("Beanie log: \(line) formula 0 oz", amount),
+            ("Beanie log: 2026-12-26 18:00 pee", time),
+            ("Beanie log: 2026-12-26 25:00 pee", time),
+            // Meant as ten past two in the afternoon.
+            ("Beanie log: 2026-12-26 02:10 pee", time),
+            // Muse saying back what it was taught.
+            (MuseView.lesson, unclear),
+            ("Beanie log: 2020-01-01 14:10 formula 3 oz", time),
+            ("Should I log this?\nBeanie log: \(line) formula 3 oz", unclear),
+            ("Beanie log: \(line) formula 3 oz\nBeanie: \(line) pee", unclear),
+        ]
+        for (text, isRight) in cases {
+            #expect(throws: (any Error).self, "\(text)") { try read(text) }
+            do { _ = try read(text) } catch { #expect((error as? MuseLine.Problem).map(isRight) == true, "\(text): \(error)") }
+        }
+    }
+}
+
 @MainActor struct AgeTests {
     private func stage(_ day: Int, _ hour: Int = 1) -> Stage? { Stage(born: date(1, 12), now: date(day, hour), calendar: calendar) }
 
@@ -524,6 +633,11 @@ struct DraftTests {
         #expect(draft.entry(by: "Mom")?.amount == 13)
         draft.kind = .formula
         #expect(draft.entry(by: "Mom")?.amount == 3)
+        // Another amount for the same kind changes nothing else. One for the other kind doesn't say which side or milk.
+        draft.step(.handFed, up: true)
+        #expect(draft.kind == .formula)
+        draft.step(.nursed, up: true)
+        #expect(draft.kind == nil && draft.entry(by: "Mom") == nil)
         // Editing one kind offers last time's amount for the other.
         draft = Draft(editing: log.entries[0], unit: .oz, log: log)
         #expect(draft.amount == 12)
@@ -654,6 +768,47 @@ struct DraftTests {
         #expect(store.log.entries.first?.note == nil)
         store.undo()
         #expect(store.log.entries.first?.note == "Tar, Blowout")
+    }
+
+    @Test func tellsMuseOnlyWhatIsNew() throws {
+        for key in ["museSent", "museSentAt"] { store.defaults.removeObject(forKey: key) }
+        #expect(store.museUpdate() == nil)
+        store.add(LogEntry(kind: .formula, amount: 2, at: .now - 600, by: "Mom"))
+        // Without an answer from iCloud, it counts as not sent.
+        #expect(store.museUpdate(isFresh: false)?.contains("may be missing") == true)
+        #expect(store.museUpdate()?.contains("Formula 2 oz") == true)
+        #expect(store.museUpdate() == nil)
+        // It may not have arrived, and a quiet hour is worth knowing about.
+        #expect(store.museUpdate(now: .now + 3700)?.contains("Formula 2 oz") == true)
+        store.delete(store.log.entries[0].id)
+        #expect(store.museUpdate()?.hasSuffix("Nothing logged yet.") == true)
+        store.add(LogEntry(kind: .pee, at: .now - 60, by: "Dad"))
+        let update = try #require(store.museUpdate())
+        #expect(update.contains("Pee") && !update.contains("Dad"))
+        #expect(store.museQuestion("Is that a lot?").hasPrefix("Is that a lot?\n\nAnswer from this log.\n\nBaby log as of"))
+    }
+
+    @Test func logsFromMuseOnce() throws {
+        func when(_ ago: Double) -> String {
+            let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute], from: .now - ago * 60)
+            return String(format: "%04d-%02d-%02d %02d:%02d", parts.year!, parts.month!, parts.day!, parts.hour!, parts.minute!)
+        }
+        #expect(try store.logMuse("Beanie log: \(when(30)) formula 3 oz - Spit up") .hasPrefix("Saved Formula, 3 oz, "))
+        #expect(store.log.entries.first?.note == "Spit up")
+        // Again, or logged by hand while waiting for it.
+        for again in ["\(when(30)) formula 3 oz", "\(when(26)) formula 4 oz", "\(when(26)) breast milk 3 oz"] {
+            #expect(try store.logMuse("Beanie log: \(again)").hasPrefix("Already logged: Formula, 3 oz, "))
+        }
+        #expect(store.log.entries.count == 1)
+        // One bad line, and none of them count. Nor do amounts that Siri would ask about.
+        #expect(throws: MuseLine.Problem.self) { try store.logMuse("Beanie log: \(when(5)) pee\nBeanie log: \(when(5)) left") }
+        #expect(throws: MuseLine.Problem.self) { try store.logMuse("Beanie log: \(when(5)) formula 12 oz") }
+        #expect(store.log.entries.count == 1)
+        #expect(throws: MuseLine.Problem.self) { try store.logMuse("Beanie log: \(when(5)) left 50 min") }
+        // One side after the other is no repeat.
+        let said = try store.logMuse("Beanie log: \(when(5)) left 10 min\nBeanie log: \(when(1)) right 10 min\nBeanie log: now pee")
+        #expect(said.contains("Saved Left, 10 min, ") && said.contains("Saved Right, 10 min, ") && said.contains("Saved Pee, "))
+        #expect(store.log.entries.count == 4)
     }
 
     @Test func remembersTheBirthday() {
