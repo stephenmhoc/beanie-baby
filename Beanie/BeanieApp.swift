@@ -6,6 +6,11 @@ import UIKit
 struct BeanieApp: App {
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
 
+    init() {
+        Quick.log = { Store.live.quickLog($0) }
+        Quick.openFeed = { Store.live.wantsFeed = true }
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView().environment(Store.live)

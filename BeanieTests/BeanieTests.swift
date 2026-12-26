@@ -1,6 +1,8 @@
 import Foundation
 import Observation
+import SwiftUI
 import Testing
+import WidgetKit
 @testable import Beanie
 
 private let calendar: Calendar = {
@@ -210,6 +212,23 @@ struct DraftTests {
         #expect(store.babyName == "Olive")
     }
 
+    @Test func logsFromAWidget() async throws {
+        Quick.log = { [store] in store.quickLog($0) }
+        defer { Quick.log = nil }
+        store.myName = "Dad"
+        _ = try await LogDiaper(.poop).perform()
+        #expect(store.log.entries.map(\.kind) == [.poop])
+        #expect(store.log.entries.first?.by == "Dad")
+        _ = try await LogFeed().perform()
+        #expect(store.log.lastFeed?.kind == .left)
+        #expect(store.log.lastFeed?.amount == 15)
+        store.undo()
+        #expect(store.log.lastFeed == nil)
+        // Never claims to have logged what it couldn't.
+        Quick.log = nil
+        await #expect(throws: Quick.Failure.self) { _ = try await LogDiaper(.pee).perform() }
+    }
+
     @Test func aLogWithEntriesIsKeptUntilRemoved() async throws {
         store.add(LogEntry(kind: .pee, at: .now, by: "Mom"))
         try arrive("Olive")
@@ -248,5 +267,21 @@ struct DraftTests {
         #expect(store.log.entries.isEmpty)
         store.choose(store.babies[0])
         #expect(store.log.entries.count == 1)
+    }
+}
+
+/// Pictures of the widgets, to look at. They have to draw something, but that's all this can tell.
+@MainActor struct WidgetPictures {
+    @Test(arguments: [("small", WidgetFamily.systemSmall, 170.0, 170.0), ("medium", .systemMedium, 364, 170), ("lock", .accessoryRectangular, 172, 76)], [ColorScheme.light, .dark])
+    func draws(widget: (name: String, family: WidgetFamily, width: Double, height: Double), scheme: ColorScheme) throws {
+        let log = Log([LogEntry(kind: .left, amount: 15, at: .now - 7500, by: ""), LogEntry(kind: .both, at: .now - 3000, by: "")])
+        let renderer = ImageRenderer(content: GlanceView(moment: Moment(date: .now, log: log), family: widget.family)
+            .padding(widget.name == "lock" ? 0 : 16)
+            .frame(width: widget.width, height: widget.height)
+            .background(.card)
+            .environment(\.colorScheme, scheme))
+        renderer.scale = 2
+        let png = try #require(renderer.uiImage?.pngData())
+        Attachment.record(png, named: "widget \(widget.name) \(scheme).png")
     }
 }

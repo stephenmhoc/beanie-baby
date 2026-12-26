@@ -3,6 +3,7 @@ import CoreData
 import Observation
 import OSLog
 import UIKit
+import WidgetKit
 
 /// The log on this phone, kept in step with everyone who shares it through iCloud.
 /// The parent who starts a log keeps it in their private database; invited people see it in their shared one.
@@ -38,6 +39,8 @@ final class Store {
     /// Kinds of sync that failed last time they ran.
     private var failedSyncs: Set<String> = []
     var problem: String?
+    /// Asked for from outside the app: open the feed sheet.
+    var wantsFeed = false
 
     var unit: VolumeUnit {
         didSet { defaults.set(unit.rawValue, forKey: "unit") }
@@ -55,6 +58,9 @@ final class Store {
     @ObservationIgnored private var observers: [Task<Void, Never>] = []
     @ObservationIgnored private var willReload = false
     /// Databases that have handed over what they had since launch.
+    /// Only the real log goes to the widgets.
+    @ObservationIgnored private let feedsWidgets: Bool
+    @ObservationIgnored private var published: Snapshot?
     @ObservationIgnored private var imported: Set<String> = []
     @ObservationIgnored private var knownBabies: Set<UUID> = []
     private var chosenBabyID: UUID?
@@ -69,6 +75,7 @@ final class Store {
     /// `inMemory` keeps everything on this phone and forgets it: tests and sample data.
     init(inMemory: Bool = false, defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        feedsWidgets = !inMemory
         myName = defaults.string(forKey: "myName") ?? ""
         unit = defaults.string(forKey: "unit").flatMap(VolumeUnit.init) ?? .oz
         chosenBabyID = defaults.string(forKey: "babyID").flatMap(UUID.init)
@@ -265,6 +272,21 @@ final class Store {
         return true
     }
 
+    /// Logs from a widget, a control or Siri. No kind means the likely next feed. Nil when it couldn't.
+    func quickLog(_ kind: Kind?) -> String? {
+        guard baby != nil else { return nil }
+        let kind = kind ?? log.nextFeed
+        guard add(LogEntry(kind: kind, amount: kind.isFeed ? log.lastAmount(kind, unit: unit) : 0, at: .now, by: myName)) else { return nil }
+        // Usually nobody has the app open, so ask for the time to send it on to the others.
+        let app = UIApplication.shared
+        let task = app.beginBackgroundTask()
+        Task {
+            try? await Task.sleep(for: .seconds(20))
+            app.endBackgroundTask(task)
+        }
+        return toast?.message
+    }
+
     /// `original` is what the person started from, which may no longer be what's here.
     @discardableResult func update(_ entry: LogEntry, from original: LogEntry? = nil) -> Bool {
         let rows = rows(entry.id)
@@ -382,12 +404,23 @@ final class Store {
         babyName = baby?.name ?? ""
         guard let baby else {
             log = Log()
+            publish()
             return
         }
         let rows = Entry.fetchRequest()
         rows.predicate = NSPredicate(format: "baby == %@", baby)
         let updated = Log(((try? context.fetch(rows)) ?? []).compactMap(LogEntry.init))
         if updated != log { log = updated }
+        publish()
+    }
+
+    private func publish() {
+        // Two or three days' worth: enough for today and the last of each.
+        let snapshot = Snapshot(babyName: babyName, entries: Array(log.entries.prefix(60)))
+        guard feedsWidgets, snapshot != published else { return }
+        published = snapshot
+        snapshot.save()
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     // MARK: Sharing

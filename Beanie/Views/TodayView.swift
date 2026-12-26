@@ -68,6 +68,12 @@ struct TodayView: View {
         }
         .sheet(item: $draft) { EntrySheet(draft: $0) }
         .sheet(isPresented: $showsSettings) { SettingsView() }
+        .onChange(of: store.wantsFeed, initial: true) {
+            guard store.wantsFeed else { return }
+            store.wantsFeed = false
+            showsSettings = false
+            open(.newFeed(after: store.log, unit: store.unit))
+        }
         .sensoryFeedback(.success, trigger: store.toast) { $1 != nil }
         .onChange(of: scenePhase) { if scenePhase == .active { store.refreshToday() } }
         .task(id: store.toast) {

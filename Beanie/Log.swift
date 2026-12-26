@@ -1,7 +1,7 @@
 import Foundation
 
 /// What was logged. Raw values are stored and synced: never rename them.
-enum Kind: String, CaseIterable, Sendable {
+enum Kind: String, CaseIterable, Codable, Sendable {
     case left, right, handFed, pee, poop, both
 
     static let feeds: [Kind] = [.left, .right, .handFed]
@@ -58,7 +58,7 @@ enum VolumeUnit: String, CaseIterable, Sendable {
     var quickAmounts: [Double] { self == .oz ? [1, 1.5, 2, 2.5, 3] : [1, 3, 5, 10] }
 }
 
-struct LogEntry: Identifiable, Equatable, Sendable {
+struct LogEntry: Identifiable, Equatable, Codable, Sendable {
     var id = UUID()
     var kind: Kind
     var amount: Double = 0

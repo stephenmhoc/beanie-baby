@@ -7,6 +7,8 @@ iCloud already on each phone.
 - `Beanie/Store.swift`: Core Data synced by `NSPersistentCloudKitContainer`. The log lives in the private iCloud database
   of whoever started it, and in the shared one of everyone they invite. SwiftData can't share between people.
 - `Beanie/Views/`: the screens
+- `BeanieWidgets/`: the widget and controls. Their buttons run in the app (`Beanie/Quick.swift`), which alone touches the
+  log and leaves the latest entries in the app group for them to show.
 
 `project.yml` generates the Xcode project: run `xcodegen generate` after changing it. The target is called `Beanie`.
 Launch with `-sample` for a week of made-up entries, or `-sample -empty` for a first launch; neither touches iCloud.
@@ -31,8 +33,8 @@ The build number is the commit count, so each upload needs a new commit. TestFli
 One-time setup, in order:
 
 1. **The key.** Put `ASC_KEY_ID` and `ASC_ISSUER_ID` in `.dev/appstore.env`. Bureau's key and file will do.
-2. **The IDs.** The App ID needs iCloud (CloudKit, with the container), Push Notifications and iCloud Extended Share Access,
-   which one-time invite links depend on.
+2. **The IDs.** The App ID needs iCloud (CloudKit, with the container), Push Notifications, App Groups and iCloud
+   Extended Share Access, which one-time invite links depend on. The widgets have their own ID, with App Groups.
 3. **The iCloud schema.** Run the `CloudSchema` scheme's test on a device signed in to iCloud. A Mac with Apple silicon will do,
    as "My Mac (Designed for iPad)", once it's registered as a development device. It writes the record types, sharing's
    included, to Development. Then in the [CloudKit Console](https://icloud.developer.apple.com), choose the container and

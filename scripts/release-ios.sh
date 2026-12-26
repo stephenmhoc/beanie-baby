@@ -66,6 +66,9 @@ build() {
   [[ $signed == *'"InProcessOneTimeLinks"'* ]] || die "the app isn't signed for one-time invite links, and sending one would crash it"
   [[ $signed == *'"aps-environment" : "production"'* ]] || die "the app isn't signed for push notifications"
   [[ $signed == *'"com.apple.developer.icloud-container-environment" : "Production"'* ]] || die "the app isn't signed for iCloud's Production environment"
+  local widgets=$app/PlugIns/BeanieWidgets.appex
+  [[ $signed == *group.$APP_ID* && $(codesign -d --entitlements - --xml "$widgets" 2>/dev/null | plutil -convert json -r -o - -) == *group.$APP_ID* ]] ||
+    die "the app and its widgets aren't signed for the group they share"
   echo "archived and signed: $(plutil -extract CFBundleShortVersionString raw "$app/Info.plist") ($BUILD)"
 }
 
