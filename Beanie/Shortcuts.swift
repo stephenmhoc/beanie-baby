@@ -27,7 +27,7 @@ struct LogAnyFeed: AppIntent {
 
     @Parameter(title: "Feed") var feed: FeedKind
     @Parameter(title: "Amount") var amount: Double?
-    @Parameter(title: "Time", description: "Now, if left empty.") var time: Date?
+    @Parameter(title: "Time", description: "When it started. If left empty, it just finished.") var time: Date?
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         let store = Store.live
@@ -43,7 +43,7 @@ struct LogAnyFeed: AppIntent {
         if store.isUnusual(amount, for: kind) {
             try await requestConfirmation(dialog: "\(kind.name), \(kind.text(amount, in: store.unit)). Is that right?")
         }
-        guard let message = store.quickLog(kind, amount: amount, at: time ?? .now) else { throw Quick.Failure.notReady }
+        guard let message = store.quickLog(kind, amount: amount, at: time) else { throw Quick.Failure.notReady }
         guard let time else { return .result(dialog: "\(message)") }
         let day = Calendar.current.isDateInToday(time) ? "" : " yesterday"
         return .result(dialog: "\(message), at \(time.formatted(date: .omitted, time: .shortened))\(day)")

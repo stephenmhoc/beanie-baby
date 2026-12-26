@@ -430,10 +430,11 @@ final class Store {
 
     /// Logs from a widget, a control or Siri. No kind means the likely next feed, no amount the same as last time,
     /// and an amount is in this phone's unit. Nil when it couldn't.
-    func quickLog(_ kind: Kind?, amount: Double? = nil, at: Date = .now) -> String? {
+    func quickLog(_ kind: Kind?, amount: Double? = nil, at: Date? = nil) -> String? {
         guard baby != nil else { return nil }
         let kind = kind ?? log.nextFeed
-        let entry = LogEntry(kind: kind, amount: kind.isFeed ? amount.map { kind.stored($0, in: unit) } ?? log.lastAmount(kind, unit: unit) : 0, at: at, by: myName)
+        let amount = kind.isFeed ? amount.map { kind.stored($0, in: unit) } ?? log.lastAmount(kind, unit: unit) : 0
+        let entry = LogEntry(kind: kind, amount: amount, at: at ?? kind.start(amount, endingAt: .now), by: myName)
         return quickAdd([entry])
     }
 

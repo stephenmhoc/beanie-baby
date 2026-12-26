@@ -351,7 +351,7 @@ struct MuseTests {
             LogEntry(kind: .both, at: date(25, 23), by: "Dad"),
             LogEntry(kind: .pee, at: date(23, 9), by: "Dad"),
         ], born: date(17, 3), calendar: calendar)
-        #expect(log.text(unit: .ml, now: now, calendar: calendar) == """
+        #expect(log.text(unit: .ml, days: 3, now: now, calendar: calendar) == """
         Baby log as of Sat, Dec 26 at 2:30 PM EST, 2026.
         The baby is 9 days old.
         Last feed: Nursed left 15 min, Sat, Dec 26 at 1:00 PM; topped off with Formula 60 ml, Sat, Dec 26 at 1:20 PM.
@@ -363,25 +363,23 @@ struct MuseTests {
         Thu, Dec 24: 0 feeds, 0 diapers
         Wed, Dec 23 (the log starts this day): 0 feeds, 1 diaper (1 wet; 0 poop)
 
-        Last 48 hours, newest first:
+        Every entry so far, newest first:
         Sat, Dec 26 at 1:20 PM: Formula 60 ml (top-off)
         Sat, Dec 26 at 1:00 PM: Nursed left 15 min. Note: Bad latch sleepy
         Fri, Dec 25 at 11:00 PM: Pee and poop
+        Wed, Dec 23 at 9:00 AM: Pee
         """)
-        #expect(Log().text(unit: .oz, now: now, calendar: calendar).hasSuffix("Nothing logged yet."))
+        // Only today and yesterday.
+        let short = log.text(unit: .ml, days: 1, now: now, calendar: calendar)
+        #expect(short.contains("Every entry since Fri, Dec 25 at 12:00 AM") && !short.contains("Dec 24") && !short.contains("Dec 23"))
+        #expect(short.contains("This covers today and the 1 day before. The log itself goes back further."))
+        // Whatever number a shortcut fills in.
+        for days in [Int.min, -2, 0, Int.max] { #expect(log.text(unit: .ml, days: days, now: now, calendar: calendar).contains("Sat, Dec 26 so far: 1 feed")) }
+        #expect(Log().text(unit: .oz, days: 3, now: now, calendar: calendar).hasSuffix("Nothing logged yet."))
         // The second side is no top-off.
         let both = Log([LogEntry(kind: .left, amount: 10, at: date(26, 13), by: ""), LogEntry(kind: .right, amount: 8, at: date(26, 13, 12), by: "")], calendar: calendar)
-            .text(unit: .oz, now: now, calendar: calendar)
+            .text(unit: .oz, days: 3, now: now, calendar: calendar)
         #expect(both.contains("1:00 PM; then Nursed right 8 min") && both.contains("(same feed as the one before)") && !both.contains("topped off"))
-    }
-
-    @Test func noticesEveryChange() {
-        let entry = LogEntry(kind: .left, amount: 15, at: now, by: "Mom")
-        var (longer, noted) = (entry, entry)
-        longer.amount = 16
-        noted.note = "Tar"
-        #expect(Set([Log(), Log([entry]), Log([longer]), Log([noted])].map(\.fingerprint) + [Log([entry], born: now).fingerprint]).count == 5)
-        #expect(Log([entry]).fingerprint == Log([entry]).fingerprint)
     }
 
     @Test func readsWhatMuseWrites() throws {
@@ -389,6 +387,12 @@ struct MuseTests {
         #expect(try read("\n**Beanie log:** 2026-12-26 09:05 Breast milk 60\u{A0}ml - spit up a little**") == [MuseLine(kind: .breastMilk, amount: 2, at: date(26, 9, 5), note: "spit up a little")])
         #expect(try read("beanie log: 2026-12-26 04:50 both sides 20 mins\nBeanie log: 2026-12-26 5:15 pee and poop.").map(\.kind) == [.bothSides, .both])
         #expect(try read("Beanie log: now formula 3 oz - spit up").first == MuseLine(kind: .formula, amount: 3, at: now, note: "spit up"))
+        // Nursing that's just over began its minutes ago. Any other time is when it began.
+        #expect(try read("Beanie log: now left 15 min").first?.at == now - 15 * 60)
+        // One side after the other. The same one twice is only Muse repeating itself.
+        #expect(try read("Beanie log: now left 10 min\nBeanie log: now right 15 min").map(\.at) == [now - 25 * 60, now - 15 * 60])
+        #expect(try read("Beanie log: now left 15 min\nBeanie log: now left 15 min").map(\.at) == [now - 15 * 60, now - 15 * 60])
+        #expect(try read("Beanie log: 2026-12-26 14:10 left 15 min").first?.at == date(26, 14, 10))
         // A clock that runs a little ahead.
         #expect(try read("Beanie log: 2026-12-26 14:33 pee").first?.at == date(26, 14, 33))
     }
@@ -431,8 +435,6 @@ struct MuseTests {
             ("Beanie log: 2026-12-26 25:00 pee", time),
             // Meant as ten past two in the afternoon.
             ("Beanie log: 2026-12-26 02:10 pee", time),
-            // Muse saying back what it was taught.
-            (MuseView.lesson, unclear),
             ("Beanie log: 2020-01-01 14:10 formula 3 oz", time),
             ("Should I log this?\nBeanie log: \(line) formula 3 oz", unclear),
             ("Beanie log: \(line) formula 3 oz\nBeanie: \(line) pee", unclear),
@@ -618,6 +620,14 @@ struct DraftTests {
         // The note or older build that logged it didn't say which milk.
         #expect(log.nextFeed == .breastMilk)
         #expect(draft.volume == 90)
+        // So it doesn't talk about when nursing started, either.
+        #expect(!draft.startsBefore && draft.at(date(26, 4)) == date(26, 4))
+        // Changing an amount says which it is before a side or milk does.
+        var changed = draft
+        changed.step(.nursed, up: true)
+        #expect(changed.startsBefore)
+        changed.step(.handFed, up: true)
+        #expect(!changed.startsBefore)
     }
 
     @Test func eachWayToFeedKeepsItsOwnAmount() {
@@ -679,6 +689,47 @@ struct DraftTests {
         }
         draft.setClock(date(26, 0, 40), now: now, calendar: calendar)
         #expect(draft.at(now) == date(25, 0, 40))
+    }
+
+    @Test func nursingStartedItsMinutesAgo() {
+        let now = date(26, 15)
+        var draft = Draft.newFeed(after: Log(), unit: .oz)
+        #expect(draft.at(now) == date(26, 14, 45))
+        draft.kind = .right
+        draft.set(.nursed, to: 20)
+        #expect(draft.entry(by: "Mom", now: now)?.at == date(26, 14, 40))
+        #expect(draft.at(date(26, 0, 5)) == date(25, 23, 45))
+        // Nobody says how long a bottle took.
+        draft.kind = .formula
+        #expect(draft.at(now) == now)
+        // Put aside, it ended when it was picked, however its minutes change.
+        draft.kind = .left
+        draft.end = date(26, 14, 30)
+        draft.step(.nursed, up: true)
+        #expect(draft.at(now) == date(26, 14, 9))
+        // A time someone sets is when it began, and stays.
+        draft.setClock(date(26, 14, 20), now: now, calendar: calendar)
+        draft.set(.nursed, to: 30)
+        #expect(draft.at(now) == date(26, 14, 20))
+        draft.setClock(date(26, 15), now: now, calendar: calendar)
+        #expect(draft.at(now) == now)
+        // A little ahead means it's only starting.
+        draft.setClock(date(26, 15, 5), now: now, calendar: calendar)
+        #expect(draft.at(now) == now)
+        // Changing how long an old one took doesn't move it.
+        var old = Draft(editing: LogEntry(kind: .left, amount: 15, at: date(26, 9), by: "Mom"), unit: .oz)
+        old.set(.nursed, to: 25)
+        #expect(old.at(now) == date(26, 9))
+    }
+
+    @Test func theSideThatEndedLastDecidesTheNext() {
+        // Logged one right after the other: the longer right side seems to have begun first.
+        let left = LogEntry(kind: .left, amount: 10, at: date(26, 14, 50), by: "Mom"), right = LogEntry(kind: .right, amount: 20, at: date(26, 14, 40) + 5, by: "Mom")
+        #expect(Log([left, right]).nextSide == .left)
+        #expect(Log([left, right]).lastNursed == .right)
+        #expect(Log([left, right]).days.first?.feeds == 1)
+        let long = LogEntry(kind: .left, amount: 50, at: date(26, 14, 10) + 5, by: "Mom"), short = LogEntry(kind: .right, amount: 10, at: date(26, 14, 50), by: "Mom")
+        #expect(Log([long, short]).nextSide == .right)
     }
 
     @Test func millilitresAreStoredAsOunces() {
@@ -809,21 +860,13 @@ struct DraftTests {
         #expect(store.log.entries.first?.note == "Tar, Blowout")
     }
 
-    @Test func tellsMuseOnlyWhatIsNew() throws {
-        for key in ["museSent", "museSentAt"] { store.defaults.removeObject(forKey: key) }
-        #expect(store.museUpdate() == nil)
-        store.add(LogEntry(kind: .formula, amount: 2, at: .now - 600, by: "Mom"))
-        // Without an answer from iCloud, it counts as not sent.
-        #expect(store.museUpdate(isFresh: false)?.contains("may be missing") == true)
-        #expect(store.museUpdate()?.contains("Formula 2 oz") == true)
-        #expect(store.museUpdate() == nil)
-        // It may not have arrived, and a quiet hour is worth knowing about.
-        #expect(store.museUpdate(now: .now + 3700)?.contains("Formula 2 oz") == true)
-        store.delete(store.log.entries[0].id)
-        #expect(store.museUpdate()?.hasSuffix("Nothing logged yet.") == true)
-        store.add(LogEntry(kind: .pee, at: .now - 60, by: "Dad"))
-        let update = try #require(store.museUpdate())
-        #expect(update.contains("Pee") && !update.contains("Dad"))
+    @Test func givesMuseTheLogEveryTime() throws {
+        #expect(store.museUpdate().hasSuffix("Nothing logged yet."))
+        store.add(LogEntry(kind: .formula, amount: 2, at: .now - 600, by: "Dad"))
+        #expect(store.museUpdate(isFresh: false).contains("may be missing"))
+        // Also when nothing changed, or a shortcut run twice would send a blank email.
+        for _ in 0..<2 { #expect(store.museUpdate().contains("Formula 2 oz")) }
+        #expect(!store.museUpdate().contains("Dad"))
         #expect(store.museQuestion("Is that a lot?").hasPrefix("Is that a lot?\n\nAnswer from this log.\n\nBaby log as of"))
     }
 
@@ -848,6 +891,26 @@ struct DraftTests {
         let said = try store.logMuse("Beanie log: \(when(5)) left 10 min\nBeanie log: \(when(1)) right 10 min\nBeanie log: now pee")
         #expect(said.contains("Saved Left, 10 min, ") && said.contains("Saved Right, 10 min, ") && said.contains("Saved Pee, "))
         #expect(store.log.entries.count == 4)
+    }
+
+    @Test func museKnowsBothSidesLoggedByHandAsOne() throws {
+        _ = store.quickLog(.bothSides, amount: 30)
+        #expect(!(try store.logMuse("Beanie log: now left 15 min\nBeanie log: now right 15 min").contains("Saved")))
+        #expect(store.log.entries.count == 1)
+    }
+
+    @Test func aGivenTimeIsWhenNursingBegan() {
+        let time = Date.now - 3600
+        _ = store.quickLog(.left, amount: 15, at: time)
+        #expect(abs(store.log.lastFeed!.at.timeIntervalSince(time)) < 1)
+        _ = store.quickLog(.formula, amount: 2)
+        #expect(abs(store.log.lastFeed!.at.timeIntervalSinceNow) < 5)
+    }
+
+    @Test func museKnowsAFeedLoggedByHandWithOtherMinutes() throws {
+        _ = store.quickLog(.left, amount: 25)
+        #expect(try store.logMuse("Beanie log: now left 10 min").hasPrefix("Already logged: Left, 25 min, "))
+        #expect(store.log.entries.count == 1)
     }
 
     @Test func remembersTheBirthday() {
@@ -915,6 +978,7 @@ struct DraftTests {
         #expect(store.quickLog(nil) == "Saved Left, 15 min")
         #expect(store.log.lastFeed?.kind == .left)
         #expect(store.log.lastFeed?.amount == 15)
+        #expect(abs(store.log.lastFeed!.at.timeIntervalSinceNow + 15 * 60) < 5)
         store.undo()
         #expect(store.log.lastFeed == nil)
         // Never claims to have logged what it couldn't.

@@ -102,7 +102,7 @@ struct SettingsView: View {
                     }
                     .disabled(store.isSyncing || isWorking)
                     NavigationLink("Siri") { SiriView() }.bold()
-                    NavigationLink("Muse") { MuseView() }.bold()
+                    NavigationLink("AI Agent Integrations") { AgentsView() }.bold()
                 } footer: {
                     if let syncProblem { Text(syncProblem) }
                 }

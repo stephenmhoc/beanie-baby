@@ -10,17 +10,21 @@ struct Draft: Identifiable, Equatable {
     /// Nursing and hand feeds each keep their own amount, as shown: minutes, and `unit`.
     var minutes = 0.0
     var volume = 0.0
-    /// Nil means now, whenever it's saved.
+    /// When it began, if someone said so. Otherwise it just ended, whenever it's saved.
     var time: Date?
+    /// When it ended, if that was a while before it's saved.
+    var end: Date?
     var note = NoteDraft()
     /// What it probably was, if it turns out to have been the other way to feed.
     var side = Kind.left
     var milk = Kind.breastMilk
+    /// What a new feed is taken for until something is picked.
+    var likely = Kind.left
 
     static func newFeed(after log: Log, unit: VolumeUnit) -> Draft {
         let kind = log.nextFeed
         return Draft(id: UUID(), isFeed: true, original: nil, unit: unit,
-                     minutes: log.lastAmount(kind.isNursing ? kind : log.lastNursed), volume: lastVolume(log, unit))
+                     minutes: log.lastAmount(kind.isNursing ? kind : log.lastNursed), volume: lastVolume(log, unit), likely: kind)
     }
 
     static func newDiaper() -> Draft {
@@ -37,15 +41,22 @@ struct Draft: Identifiable, Equatable {
     func at(_ now: Date = .now) -> Date {
         // An untouched time stays exactly as it was, even from a phone whose clock runs ahead.
         if let time, time == original?.at { return time }
-        return min(time ?? now, now)
+        if let time { return min(time, now) }
+        let end = min(end ?? now, now)
+        return isFeed ? (kind ?? likely).start(minutes, endingAt: end) : end
     }
+
+    /// Nursing takes its minutes.
+    var startsBefore: Bool { isFeed && (kind ?? likely).isNursing }
 
     /// Takes only the hour and minute, and means the last time the clock said that: at 12:10 AM, 11:50 PM was yesterday.
     mutating func setClock(_ picked: Date, now: Date = .now, calendar: Calendar = .current) {
         let clock = calendar.dateComponents([.hour, .minute], from: picked)
         // A little ahead is a slip of the wheel or another clock, and means now, not yesterday.
         let last = calendar.nextDate(after: now + 15 * 60 + 1, matching: clock, matchingPolicy: .nextTime, direction: .backward)
-        time = last.flatMap { $0 > now ? nil : $0 }
+        // For nursing that has to be said, or its minutes would come off.
+        time = last.flatMap { $0 <= now ? $0 : startsBefore ? now : nil }
+        end = nil
     }
 
     /// To the next round amount, even from one logged in the other unit.
@@ -60,6 +71,7 @@ struct Draft: Identifiable, Equatable {
     mutating func set(_ group: Group, to amount: Double) {
         self[keyPath: group.amount] = amount
         if let kind, kind.isHandFed != (group == .handFed) { self.kind = original == nil ? nil : group == .handFed ? milk : side }
+        likely = group.kind
     }
 
     func canGoDown(_ group: Group) -> Bool {
@@ -179,9 +191,9 @@ struct EntrySheet: View {
         .foregroundStyle(.ink)
         .sensoryFeedback(.selection, trigger: draft.kind)
         .onChange(of: draft.kind) { pickedAt = draft.kind == nil ? nil : .now }
-        // Picked, put aside and saved much later, it still happened when it was picked.
+        // Picked, put aside and saved much later, it still ended when it was picked.
         .onChange(of: scenePhase) {
-            if scenePhase == .active, !isEditing, draft.time == nil, let pickedAt, pickedAt < .now - 300 { draft.time = pickedAt }
+            if scenePhase == .active, !isEditing, draft.time == nil, draft.end == nil, let pickedAt, pickedAt < .now - 300 { draft.end = pickedAt }
         }
         .sheet(isPresented: $showsGuide) { FeedingGuide.Sheet() }
         // A feed asked for by a widget or Siri waits for this one, unless this is it.
@@ -220,19 +232,20 @@ struct EntrySheet: View {
         }
     }
 
-    /// One control: it says now until the time is tapped and changed.
+    /// One control: it says now, or for nursing when it started, until the time is tapped and changed.
     private var time: some View {
         Group {
             if isEditing {
                 DatePicker(selection: Binding { draft.at() } set: { draft.time = $0 }, in: ...max(.now, draft.at())) {
                     // Beside the note there's only room for the date and time themselves.
-                    Text(draft.isFeed ? "" : "Time").foregroundStyle(.quiet).accessibilityLabel("Time")
+                    Text(draft.isFeed ? "" : "Time").foregroundStyle(.quiet).accessibilityLabel(draft.startsBefore ? "Started" : "Time")
                 }
             } else {
                 // Now stays now, however long the sheet is left open.
-                TimelineView(.everyMinute) { _ in
-                    DatePicker(selection: Binding { draft.at() } set: { draft.setClock($0) }, displayedComponents: .hourAndMinute) {
-                        Text(when).foregroundStyle(draft.time == nil || isYesterday ? .ink : .quiet)
+                TimelineView(.everyMinute) { timeline in
+                    let now = max(timeline.date, .now)
+                    DatePicker(selection: Binding { draft.at(now) } set: { draft.setClock($0) }, displayedComponents: .hourAndMinute) {
+                        Text(when(now)).foregroundStyle(isTold && !isYesterday(now) ? .quiet : .ink)
                     }
                 }
             }
@@ -245,11 +258,16 @@ struct EntrySheet: View {
         .background(field, in: .capsule)
     }
 
-    private var isYesterday: Bool { !isEditing && Calendar.current.isDateInYesterday(draft.at()) }
+    private func isYesterday(_ now: Date) -> Bool { Calendar.current.isDateInYesterday(draft.at(now)) }
 
-    private var when: String {
-        if draft.time == nil { return "Now" }
-        return isYesterday ? "Yesterday" : draft.at().ago(from: .now)
+    /// Whether the time is something other than now.
+    private var isTold: Bool { draft.time != nil || draft.end != nil }
+
+    private func when(_ now: Date) -> String {
+        if isYesterday(now) { return draft.startsBefore ? "Started yesterday" : "Yesterday" }
+        // Longer ago than a feed takes, it's a slip of the wheel or a sheet left open since the last one.
+        if draft.startsBefore, !isTold || draft.at(now) > now - 2 * 3600 { return "Started" }
+        return isTold ? draft.at(now).ago(from: now) : "Now"
     }
 
     /// A feed's notes stay out of the way until they're wanted.

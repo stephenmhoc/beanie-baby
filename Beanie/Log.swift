@@ -33,6 +33,9 @@ enum Kind: String, CaseIterable, Codable, Sendable {
         isHandFed ? stored(stage?.usualAmount(unit) ?? unit.usualAmount, in: unit) : 15
     }
 
+    /// Entries say when it began. Nursing is logged once it's over, so that was its minutes ago. Nobody knows how long a bottle took.
+    func start(_ amount: Double, endingAt end: Date) -> Date { isNursing ? end - amount * 60 : end }
+
     // What the screens show: minutes, or this phone's choice of ounces or millilitres.
 
     /// From this amount to the next: small steps while it's a syringe, and larger ones once it's a bottle.
@@ -150,7 +153,7 @@ struct LogEntry: Identifiable, Equatable, Codable, Sendable {
     /// At the same minute, a hand feed was the top-off after nursing.
     fileprivate var order: (Date, Int, String, Int, Double, String) { (at, kind.isHandFed ? 1 : 0, id.uuidString, kind == .handFed ? 0 : 1, amount, "\(kind.rawValue) \(note ?? "")") }
 
-    /// When nursing was over, if its time was when it began. Long ones may well be logged at the end, so not too much is made of them.
+    /// When nursing was over. Up to build 18 many were saved with the time they ended, so not too much is made of long ones.
     fileprivate var end: Date { kind.isNursing ? at + min(amount, 45) * 60 : at }
 
     /// This entry with only what differs between two others, so two people's edits to different parts both survive.
@@ -345,7 +348,7 @@ struct Log: Equatable, Sendable {
     var lastDiaper: LogEntry? { entries.first { !$0.kind.isFeed } }
 
     /// The side to offer next: the other one from last time.
-    var nextSide: Kind { entries.first { $0.kind.isNursing }?.kind == .left ? .right : .left }
+    var nextSide: Kind { lastNursing?.kind == .left ? .right : .left }
 
     /// What to offer for a new feed: another bottle after a bottle, both sides after both, or the other side.
     /// A top-off doesn't change that: after nursing with a little extra comes nursing.
@@ -357,7 +360,13 @@ struct Log: Equatable, Sendable {
         return nursed.kind == .bothSides ? .bothSides : nextSide
     }
 
-    var lastNursed: Kind { entries.first { $0.kind.isNursing }?.kind ?? .left }
+    var lastNursed: Kind { lastNursing?.kind ?? .left }
+
+    /// The one that ended last. With both sides logged one after the other, the longer one seems to have begun first.
+    private var lastNursing: LogEntry? {
+        guard let newest = entries.first(where: \.kind.isNursing) else { return nil }
+        return entries.prefix { $0.at > newest.at - 2 * 3600 }.filter(\.kind.isNursing).max { $0.at + $0.amount * 60 < $1.at + $1.amount * 60 }
+    }
 
     /// The same milk as last time.
     var nextMilk: Kind { entries.first { Kind.milks.contains($0.kind) }?.kind ?? .breastMilk }

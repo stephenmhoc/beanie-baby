@@ -3,12 +3,12 @@ import CryptoKit
 import Foundation
 
 // For Meta's Muse, or any other assistant that Shortcuts can send text to. Nothing goes anywhere until someone
-// builds a shortcut that does it. Settings → Muse says how.
+// builds a shortcut that does it. Settings → AI Agent Integrations says how.
 
 extension Log {
-    /// The log in words, for an assistant to answer from. Clock times only: it may be read hours later.
+    /// The log in words, for an assistant to answer from: today and this many days before it. Clock times only, as it may be read hours later.
     /// Without names, neither the baby's nor who logged what.
-    func text(unit: VolumeUnit, now: Date = .now, calendar: Calendar = .current) -> String {
+    func text(unit: VolumeUnit, days: Int, now: Date = .now, calendar: Calendar = .current) -> String {
         func clock(_ date: Date) -> String {
             date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(identifier: "en_US"), calendar: calendar, timeZone: calendar.timeZone)
                 .weekday(.abbreviated).month(.abbreviated).day()).replacing("\u{202F}", with: " ")
@@ -27,9 +27,12 @@ extension Log {
         var lines = ["Baby log as of \(clock(now)) \(zone), \(calendar.component(.year, from: now))."]
         if let age = DaySummary.age(born: born, on: now, calendar: calendar) { lines.append(age == "Born this day" ? "Born today." : "The baby is \(age).") }
         guard !entries.isEmpty else { return (lines + ["Nothing logged yet."]).joined(separator: "\n") }
-        let recent = entries.filter { $0.at > now - 48 * 3600 }
+        // A shortcut can fill in any number.
+        let count = min(max(days, 1), 30)
+        let today = calendar.startOfDay(for: now), since = calendar.date(byAdding: .day, value: -count, to: today) ?? today
+        let recent = entries.filter { $0.at >= since }
         // Whole sittings, also the one that began just before.
-        let sittings = Day.sittings(entries.filter { $0.at > now - 52 * 3600 })
+        let sittings = Day.sittings(entries.filter { $0.at > since - 4 * 3600 })
         let later = Set(sittings.flatMap { $0.dropFirst() }.map(\.id))
         if let last = lastFeed {
             // A top-off isn't the whole feed, and neither is the second side.
@@ -38,38 +41,35 @@ extension Log {
         }
         if let last = lastDiaper { lines.append("Last diaper: \(what(last)), \(clock(last.at)).") }
 
-        let days = lastDays(7, before: now, calendar: calendar).filter(hasStarted).reversed()
+        let days = lastDays(count + 1, before: now, calendar: calendar).filter(hasStarted).reversed()
         if !days.isEmpty { lines += ["", "Each day. A feed with a top-off is one feed, though it’s listed under both breast and hand fed:"] }
         let style = Date.FormatStyle(locale: Locale(identifier: "en_US"), calendar: calendar, timeZone: calendar.timeZone).weekday(.abbreviated).month(.abbreviated).day()
         for (index, day) in days.enumerated() {
             let details = (day.feedDetails(in: unit) + day.diaperDetails).map(\.text)
-            lines.append("\(day.start.formatted(style))\(index == 0 ? " so far" : day.start == self.days.last?.start ? " (the log starts this day)" : ""): "
+            lines.append("\(day.start.formatted(style))\(index == 0 ? " so far" : "")\(day.start == self.days.last?.start ? " (the log starts this day)" : ""): "
                 + "\(day.feeds) \(day.feeds == 1 ? "feed" : "feeds"), \(day.diapers) \(day.diapers == 1 ? "diaper" : "diapers")"
                 + (details.isEmpty ? "" : " (\(details.joined(separator: "; ")))"))
         }
 
-        lines += ["", recent.isEmpty ? "Nothing in the last 48 hours." : "Last 48 hours, newest first:"]
+        // What isn't here may still have happened.
+        let goesBack = entries.last.map { $0.at < since } ?? false
+        if goesBack { lines += ["", "This covers today and the \(count) \(count == 1 ? "day" : "days") before. The log itself goes back further."] }
+        lines += ["", recent.isEmpty ? "Nothing since \(clock(since))." : "Every entry \(goesBack ? "since \(clock(since))" : "so far"), newest first:"]
         lines += recent.map { "\(clock($0.at)): \(what($0))\(!later.contains($0.id) ? "" : $0.kind.isHandFed ? " (top-off)" : " (same feed as the one before)")\($0.note.map { ". Note: \($0.replacing("\n", with: " "))" } ?? "")" }
         return lines.joined(separator: "\n")
     }
-
-    /// Different as soon as anything was added, changed or deleted.
-    var fingerprint: String {
-        var hash = SHA256()
-        hash.update(data: Data("\(born?.timeIntervalSince1970 ?? 0)\n".utf8))
-        for entry in entries { hash.update(data: Data("\(entry.id) \(entry.kind.rawValue) \(entry.amount) \(entry.at.timeIntervalSince1970) \(entry.note ?? "")\n".utf8)) }
-        return hash.finalize().map { String(format: "%02x", $0) }.joined()
-    }
 }
 
-/// "Beanie log: 2026-12-26 14:10 formula 3 oz - spit up a little", as Settings → Muse teaches it.
+/// "Beanie log: 2026-12-26 14:10 formula 3 oz - spit up a little".
 /// Nobody checks these before they're saved, so anything that isn't exactly right is refused.
 struct MuseLine: Equatable {
     let kind: Kind
     /// As stored: minutes or ounces.
     let amount: Double
-    let at: Date
+    var at: Date
     let note: String?
+    /// Nursing that ended now, rather than began at a given time.
+    var isJustOver = false
 
     /// The same on every phone that hears of it, so that together they still log it once.
     var id: UUID {
@@ -97,7 +97,9 @@ struct MuseLine: Equatable {
 extension MuseLine {
     /// Whether that's probably this one, logged by hand while waiting for Muse. One side after the other is two.
     func isLike(_ entry: LogEntry) -> Bool {
-        guard abs(entry.at.timeIntervalSince(at)) <= 10 * 60 else { return false }
+        // Nursing that ended at the same time began at another if someone's minutes were off.
+        let apart = abs(entry.at.timeIntervalSince(at)), endsApart = abs((entry.at + entry.amount * 60).timeIntervalSince(at + amount * 60))
+        guard apart <= 10 * 60 || entry.kind.isNursing && kind.isNursing && endsApart <= 10 * 60 else { return false }
         return entry.kind == kind || entry.kind.isNursing && kind.isNursing && (entry.kind == .bothSides || kind == .bothSides)
             || entry.kind.isHandFed && kind.isHandFed && abs(entry.amount - amount) < 0.05
     }
@@ -115,14 +117,22 @@ extension MuseLine {
         if let other = all.first(where: { $0.wholeMatch(of: /(?i)beanie log:\s*(.+)/) == nil }) { throw Problem.unclear(other) }
         // More sounds like Muse going over the whole day.
         guard lines.count <= 4 else { throw Problem.tooMany }
-        return try lines.map { try MuseLine($0, now: now, calendar: calendar) }
+        // "Left 10, then right 15" was over just now, so left ended when right began.
+        var read: [MuseLine] = []
+        for line in lines.reversed() {
+            var new = try MuseLine(line, now: now, calendar: calendar)
+            if new.isJustOver, let next = read.first, next.isJustOver, next.kind != new.kind { new.at = new.kind.start(new.amount, endingAt: next.at) }
+            read.insert(new, at: 0)
+        }
+        return read
     }
 
     private init(_ written: String, now: Date, calendar: Calendar) throws {
         // Assistants aren't good with clocks, and this phone is.
         let clock = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: now)
         let stamp = String(format: "%04d-%02d-%02d %02d:%02d", clock.year!, clock.month!, clock.day!, clock.hour!, clock.minute!)
-        let line = written.replacing(/^(?i)now\b/, with: stamp)
+        let isNow = written.prefixMatch(of: /(?i)now\b/) != nil
+        let line = isNow ? written.replacing(/^(?i)now\b/, with: stamp) : written
         let pattern = /(?i)(\d{4})-(\d{2})-(\d{2}) (\d{1,2}):(\d{2}) (pee and poop|both sides|breast milk|formula|left|right|pee|poop)(?: (\d+(?:\.\d+)?) ?(min|mins|minutes?|oz|ounces?|ml))?\.?(?:\s+[-–—]\s*(.+))?/
         guard let match = line.wholeMatch(of: pattern), let kind = Self.kinds[match.6.lowercased()],
               let year = Int(match.1), let month = Int(match.2), let day = Int(match.3), let hour = Int(match.4), let minute = Int(match.5) else { throw Problem.unclear(line) }
@@ -145,30 +155,20 @@ extension MuseLine {
         // A second amount in the note is a feed that would get lost, or Muse asking which it was.
         guard note.count <= 200, !note.contains(/(?i)\d ?(min|oz|ounce|ml)|beanie log|\?$/) else { throw Problem.unclear(line) }
         self.kind = kind
-        self.at = at
+        isJustOver = isNow && kind.isNursing
+        self.at = isJustOver ? kind.start(amount, endingAt: at) : at
         self.note = note.isEmpty ? nil : note
     }
 }
 
 extension Store {
-    private static let sentKey = "museSent", sentAtKey = "museSentAt"
-
-    /// The log to send along, or nil when nothing is different from the last time. After an hour it goes out all the same:
-    /// Muse can't tell a quiet hour from one it wasn't told about, and nobody knows whether the last one arrived.
-    func museUpdate(isFresh: Bool = true, now: Date = .now) -> String? {
-        let mark = "\(baby?.objectID.uriRepresentation().absoluteString ?? "") \(log.fingerprint)", sent = defaults.string(forKey: Self.sentKey)
-        let isRecent = (defaults.object(forKey: Self.sentAtKey) as? Date).map { abs(now.timeIntervalSince($0)) < 3600 } ?? false
-        guard baby != nil, sent != mark || !isRecent && !log.entries.isEmpty, sent != nil || !log.entries.isEmpty else { return nil }
-        // With something possibly missing, the next one goes out in any case.
-        if isFresh {
-            defaults.set(mark, forKey: Self.sentKey)
-            defaults.set(now, forKey: Self.sentAtKey)
-        }
-        return "Baby log update. It replaces earlier ones. No reply needed.\(isFresh ? "" : " It may be missing the newest entries.")\n\n\(log.text(unit: unit, now: now))"
+    /// The log to send along, also if nothing changed: nobody knows whether the last one arrived, and a blank email says nothing.
+    func museUpdate(days: Int = 3, isFresh: Bool = true, now: Date = .now) -> String {
+        "Baby log update. \(isFresh ? "For the days it covers, it replaces earlier ones." : "It may be missing the newest entries.") No reply needed.\n\n\(log.text(unit: unit, days: days, now: now))"
     }
 
     func museQuestion(_ question: String, isFresh: Bool = true, now: Date = .now) -> String {
-        "\(question)\n\nAnswer from this log\(isFresh ? "" : ", which may be missing the newest entries").\n\n\(log.text(unit: unit, now: now))"
+        "\(question)\n\nAnswer from this log\(isFresh ? "" : ", which may be missing the newest entries").\n\n\(log.text(unit: unit, days: 7, now: now))"
     }
 
     /// All of it or nothing, and says what it did.
@@ -206,12 +206,17 @@ private extension Store {
 
 struct GetWhatsNew: AppIntent {
     static let title: LocalizedStringResource = "Get what’s new in the log"
-    static let description = IntentDescription("The last days of feeds and diapers as text, or nothing if that’s the same as in the last hour.", resultValueName: "Log update")
+    static let description = IntentDescription("The last few days of feeds and diapers as text, ready to send to an assistant.", resultValueName: "Log update")
     static let supportedModes: IntentModes = .background
+    static var parameterSummary: some ParameterSummary { Summary("Get what’s new in the log from the last \(\.$days) days") }
 
-    @MainActor func perform() async throws -> some IntentResult & ReturnsValue<String?> {
-        let (store, isFresh) = await Store.fresh()
-        return .result(value: store.museUpdate(isFresh: isFresh))
+    @Parameter(title: "Days", description: "Today so far, and this many days before it.", default: 3, controlStyle: .stepper, inclusiveRange: (1, 30)) var days: Int
+
+    @MainActor func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        // Nobody is waiting for it at 8 in the morning, and what the others logged overnight may still have to arrive.
+        let (store, isFresh) = await Store.fresh(within: 15)
+        guard store.baby != nil else { throw MuseLine.Problem.noLog }
+        return .result(value: store.museUpdate(days: days, isFresh: isFresh))
     }
 }
 
@@ -231,9 +236,11 @@ struct AskAboutTheLog: AppIntent {
 }
 
 /// Says what went wrong instead of failing, because the shortcut shows that in a notification.
+/// Not offered in Shortcuts for now, as Settings no longer says how to set it up. It keeps working where it's in use.
 struct LogFromMuse: AppIntent {
     static let title: LocalizedStringResource = "Log from Muse"
-    static let description = IntentDescription("Logs what a “Beanie log:” line says. Settings → Muse in Beanie Baby shows how to set it up.", resultValueName: "What was logged")
+    static let description = IntentDescription("Logs what a “Beanie log:” line says.", resultValueName: "What was logged")
+    static let isDiscoverable = false
     static let supportedModes: IntentModes = .background
     static var parameterSummary: some ParameterSummary { Summary("Log from \(\.$text)") }
 
