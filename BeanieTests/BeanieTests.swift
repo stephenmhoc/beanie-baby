@@ -640,7 +640,7 @@ struct DraftTests {
         draft.step(.handFed, up: true)
         #expect(draft.kind == nil)
         draft.kind = .right
-        #expect(draft.entry(by: "Mom")?.amount == 13)
+        #expect(draft.entry(by: "Mom")?.amount == 15)
         draft.kind = .formula
         #expect(draft.entry(by: "Mom")?.amount == 3)
         // Another amount for the same kind changes nothing else. One for the other kind doesn't say which side or milk.
@@ -691,6 +691,20 @@ struct DraftTests {
         #expect(draft.at(now) == date(25, 0, 40))
     }
 
+    @Test func nursingGoesByFiveMinutes() {
+        var draft = Draft(editing: LogEntry(kind: .left, amount: 12, at: .now, by: "Mom"), unit: .ml)
+        draft.step(.nursed, up: false)
+        #expect(draft.minutes == 10)
+        draft.step(.nursed, up: false)
+        #expect(draft.minutes == 5 && !draft.canGoDown(.nursed))
+        for _ in 0..<3 { draft.step(.nursed, up: true) }
+        #expect(draft.minutes == 20)
+        // From a time in between, to the next one.
+        draft.set(.nursed, to: 22)
+        draft.step(.nursed, up: true)
+        #expect(draft.minutes == 25)
+    }
+
     @Test func nursingStartedItsMinutesAgo() {
         let now = date(26, 15)
         var draft = Draft.newFeed(after: Log(), unit: .oz)
@@ -706,7 +720,7 @@ struct DraftTests {
         draft.kind = .left
         draft.end = date(26, 14, 30)
         draft.step(.nursed, up: true)
-        #expect(draft.at(now) == date(26, 14, 9))
+        #expect(draft.at(now) == date(26, 14, 5))
         // A time someone sets is when it began, and stays.
         draft.setClock(date(26, 14, 20), now: now, calendar: calendar)
         draft.set(.nursed, to: 30)

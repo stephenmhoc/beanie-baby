@@ -40,7 +40,7 @@ enum Kind: String, CaseIterable, Codable, Sendable {
 
     /// From this amount to the next: small steps while it's a syringe, and larger ones once it's a bottle.
     func step(_ unit: VolumeUnit, from shown: Double, up: Bool) -> Double {
-        guard isHandFed else { return 1 }
+        guard isHandFed else { return 5 }
         return switch unit {
         case .ml: (up ? shown >= 30 : shown > 30) ? 5 : 1
         case .oz: (up ? shown >= 1 : shown > 1) ? 0.5 : 0.25
