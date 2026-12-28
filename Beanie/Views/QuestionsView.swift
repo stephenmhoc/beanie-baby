@@ -5,7 +5,7 @@ struct QuestionsView: View {
     @Environment(Store.self) private var store
     @Environment(\.isBesideToday) private var isBesideToday
     @Environment(\.scenePhase) private var scenePhase
-    /// The one being resolved, or whose answer is being changed.
+    /// The one whose note is being written.
     @State private var answering: Question?
     @State private var dictation = Dictation()
     @State private var isScrolled = false
@@ -20,25 +20,18 @@ struct QuestionsView: View {
         ScrollViewReader { scroll in
             List {
                 Section {
-                    ForEach(Array(questions.enumerated()), id: \.element.id) { index, question in
-                        Group {
-                            if let answering, answering.id == question.id {
-                                AnswerPanel(question: answering, dictation: dictation, settle: settle, close: close) { withAnimation { scroll.scrollTo(question.id, anchor: .center) } }
-                                    .listRowInsets(.init(top: 6, leading: 6, bottom: 6, trailing: 6))
-                            } else {
-                                QuestionRow(question: question, isFirst: index == 0, isLast: index == questions.count - 1,
-                                            edit: { open(question) }, resolve: { answer(question) })
-                                    .listRowInsets(.init(top: 0, leading: 14, bottom: 0, trailing: 6))
-                                    .swipeActions {
-                                        Button("Delete", systemImage: "trash", role: .destructive) { store.delete(question) }
-                                    }
-                            }
-                        }
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.card)
-                    }
+                    ForEach(questions.filter { $0.resolved == nil }) { row($0, scroll) }
                 } header: {
                     header
+                }
+                let resolved = questions.filter { $0.resolved != nil }
+                if !resolved.isEmpty {
+                    Section {
+                        ForEach(resolved) { row($0, scroll) }
+                    } header: {
+                        Text("Resolved").font(.headline.weight(.heavy)).fontDesign(.rounded).foregroundStyle(.quiet).textCase(nil)
+                            .listRowInsets(.init(top: 8, leading: 4, bottom: 6, trailing: 0))
+                    }
                 }
             }
         }
@@ -66,7 +59,8 @@ struct QuestionsView: View {
                 // Beside today, it's already there.
                 if let toast = store.toast, !isBesideToday { ToastView(toast: toast) }
                 // An answer needs the room, and has a microphone of its own.
-                if answering == nil { addBar }
+                // Hidden behind the sheet, or they'd show around it and through the keyboard.
+                if answering == nil { addBar.opacity(store.questionDraft == nil ? 1 : 0) }
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
@@ -82,6 +76,26 @@ struct QuestionsView: View {
         .onChange(of: dictation.state) { if dictation.state == .off { keepWords(for: answering) } }
         .onChange(of: scenePhase) { if scenePhase == .background { Task { await settle() } } }
         .onDisappear { Task { await settle() } }
+    }
+
+    /// Each on a card of its own.
+    private func row(_ question: Question, _ scroll: ScrollViewProxy) -> some View {
+        Group {
+            if let answering, answering.id == question.id {
+                AnswerPanel(question: answering, dictation: dictation, settle: settle, close: close) {
+                    // Once it's saved, the list stays where it is.
+                    if self.answering?.id == question.id { withAnimation { scroll.scrollTo(question.id, anchor: .center) } }
+                }
+            } else {
+                QuestionRow(question: question, edit: { open(question) }, tick: { tick(question) })
+                    .swipeActions {
+                        Button("Delete", systemImage: "trash", role: .destructive) { store.delete(question) }
+                    }
+            }
+        }
+        .listRowInsets(.init(top: 5, leading: 0, bottom: 5, trailing: 0))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
     }
 
     private var header: some View {
@@ -114,12 +128,21 @@ struct QuestionsView: View {
     }
 
     private func open(_ question: Question?, talks: Bool = false) {
-        // A resolved one is about its answer.
+        // A resolved one is about its note.
         if let question, question.resolved != nil { return answer(question) }
         store.dismissToast()
         // One microphone at a time.
         Task { await settle() }
         instantly { store.questionDraft = QuestionDraft(id: question?.id ?? UUID(), original: question, talks: talks) }
+    }
+
+    /// Resolved with one tap, and to ask again with another. Its note stays.
+    private func tick(_ question: Question) {
+        // A second tap on a card that's already on its way.
+        guard store.questions.first(where: { $0.id == question.id })?.resolved == question.resolved else { return }
+        var new = question
+        new.resolved = question.resolved == nil ? .now : nil
+        store.update(new, from: question)
     }
 
     private func answer(_ question: Question) {
@@ -170,76 +193,69 @@ struct MicrophoneIcon: View {
     }
 }
 
-/// Threaded to the ones before and after it, like the entries on a day's page.
 private struct QuestionRow: View {
     @Environment(Store.self) private var store
     let question: Question
-    let isFirst: Bool
-    let isLast: Bool
     let edit: () -> Void
-    let resolve: () -> Void
+    let tick: () -> Void
 
     private var isOpen: Bool { question.resolved == nil }
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
+            Button(action: tick) { QuestionTick(isOn: !isOpen) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(isOpen ? "Resolve" : "Ask again:") \(question.text)")
             Button(action: edit) {
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: isOpen ? "questionmark" : "checkmark")
-                        .font(.system(size: 18, weight: .heavy))
-                        .foregroundStyle(isOpen ? .questionText : .quiet)
-                        .frame(width: 40, height: 40)
-                        .background(isOpen ? .questionTint : .well, in: .circle)
-                        .accessibilityLabel(isOpen ? "To ask" : "Resolved")
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(question.text).font(.body.weight(isOpen ? .bold : .semibold)).foregroundStyle(isOpen ? .ink : .quiet)
-                        if let answer = question.answer {
-                            Text(answer)
-                                .font(.callout.weight(.bold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(.well, in: .rect(cornerRadius: 12, style: .continuous))
-                        }
-                        if isOpen || question.answer == nil {
-                            Text(question.asked(today: store.today)).font(.footnote.weight(.semibold)).foregroundStyle(.quiet)
-                        }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(question.text).font(isOpen ? .body.weight(.semibold) : .callout.weight(.medium)).lineSpacing(3).foregroundStyle(isOpen ? .ink : .quiet)
+                    if let answer = question.answer {
+                        Text(answer).font(.body.weight(.semibold)).lineSpacing(3)
                     }
-                    .multilineTextAlignment(.leading)
-                    // Never cut short, also right after it was changed.
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                    if isOpen {
+                        Text(question.asked(today: store.today)).font(.footnote.weight(.medium)).foregroundStyle(.quiet)
+                    } else if question.answer == nil {
+                        Text("Add a note").font(.footnote.weight(.bold)).foregroundStyle(.questionText)
+                    }
                 }
+                .multilineTextAlignment(.leading)
+                // Never cut short, also right after it was changed.
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 16)
+                .padding(.trailing, 18)
                 .contentShape(.rect)
                 .accessibilityElement(children: .combine)
             }
             .buttonStyle(.plain)
-            .accessibilityHint(isOpen ? "Edits this question" : "Changes the answer")
-            if !isOpen {
-                Spacer().frame(width: 10)
-            } else {
-                Button(action: resolve) {
-                    Circle().strokeBorder(.questionText, lineWidth: 2.5).frame(width: 27, height: 27).frame(width: 48, height: 44).contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Resolve \(question.text)")
-            }
+            .accessibilityHint(isOpen ? "Edits this question" : "Opens its note")
         }
         .fontDesign(.rounded)
-        .padding(.vertical, 8)
-        .background(alignment: .topLeading) { if store.look == .cozy { thread } }
-    }
-
-    private var thread: some View {
-        Canvas { context, size in
-            let line = Path { $0.move(to: CGPoint(x: 20, y: isFirst ? 28 : 0)); $0.addLine(to: CGPoint(x: 20, y: isLast ? 28 : size.height)) }
-            context.stroke(line, with: .color(.stitch), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [5, 7]))
-        }
-        .frame(width: 40)
-        .accessibilityHidden(true)
+        .background(.card, in: .rect(cornerRadius: 26, style: .continuous))
     }
 }
 
-/// Ticked, and not yet saved. What they said can stay empty.
+/// In the card's corner, level with the first line, and easy to hit.
+private struct QuestionTick: View {
+    let isOn: Bool
+    @ScaledMetric(relativeTo: .body) private var line = 22
+
+    var body: some View {
+        ZStack {
+            if isOn {
+                Circle().fill(.question)
+                Image(systemName: "checkmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(.white)
+            } else {
+                Circle().strokeBorder(.questionText, lineWidth: 2.5)
+            }
+        }
+        .frame(width: 26, height: 26)
+        .frame(width: 54, height: 32 + line)
+        .contentShape(.rect)
+    }
+}
+
+/// What they said, for a resolved question. Can stay empty.
 private struct AnswerPanel: View {
     @Environment(Store.self) private var store
     let question: Question
@@ -250,60 +266,51 @@ private struct AnswerPanel: View {
     let onNeedingRoom: () -> Void
     @FocusState private var isTyping: Bool
 
-    private var wasResolved: Bool { question.resolved != nil }
     private var text: Binding<String> { Binding { store.answerDrafts[question.id] ?? question.answer ?? "" } set: { store.answerDrafts[question.id] = $0 } }
 
     var body: some View {
         VStack(spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                // Another tap takes it back.
-                Button(action: cancel) {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 14, weight: .heavy))
-                        .foregroundStyle(.white)
-                        .frame(width: 27, height: 27)
-                        .background(.question, in: .circle)
-                        .frame(width: 40, height: 40)
-                        .contentShape(.rect.inset(by: -4))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Cancel")
-                Text(question.text)
-                    .font(.body.weight(.bold))
-                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                    .padding(.trailing, 8)
-            }
-            HStack(alignment: .bottom, spacing: 8) {
-                field
-                    .font(.body.weight(.semibold))
-                    .padding(.leading, 16)
-                    .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                Button(action: listen) { MicrophoneIcon(size: 44, isOn: dictation.isOn) }
+            HStack(alignment: .top, spacing: 0) {
+                Button { save(isResolved: false) } label: { QuestionTick(isOn: true) }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(dictation.isOn ? "Stop listening" : "Say the answer")
-                    .padding(4)
+                    .accessibilityLabel("Ask again: \(question.text)")
+                Text(question.text)
+                    .font(.body.weight(.semibold))
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 16)
+                    .padding(.trailing, 18)
             }
-            .background(.card, in: .rect(cornerRadius: 26, style: .continuous))
-            if dictation.isOn { Wave(levels: dictation.levels).frame(height: 28) }
-            if let trouble = dictation.trouble { TroubleView(trouble: trouble) }
-            HStack(spacing: 10) {
-                if wasResolved {
-                    Button("Ask again") { save(isResolved: false) }
+            Group {
+                HStack(alignment: .bottom, spacing: 8) {
+                    field
+                        .font(.body.weight(.semibold))
+                        .padding(.leading, 16)
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                    Button(action: listen) { MicrophoneIcon(size: 44, isOn: dictation.isOn) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(dictation.isOn ? "Stop listening" : "Say the note")
+                        .padding(4)
+                }
+                .background(.card, in: .rect(cornerRadius: 26, style: .continuous))
+                if dictation.isOn { Wave(levels: dictation.levels).frame(height: 28) }
+                if let trouble = dictation.trouble { TroubleView(trouble: trouble) }
+                HStack(spacing: 10) {
+                    Button("Cancel", action: cancel)
                         .font(.body.weight(.heavy))
                         .buttonStyle(Pillow(tone: .question, height: 56, radius: 22))
+                    Button("Save") { save(isResolved: true) }
+                        .font(.title3.weight(.heavy))
+                        .buttonStyle(Pillow(tone: .question, isOn: true, height: 56, radius: 22))
                 }
-                Button(wasResolved ? "Save" : "Resolve") { save(isResolved: true) }
-                    .font(.title3.weight(.heavy))
-                    .buttonStyle(Pillow(tone: .question, isOn: true, height: 56, radius: 22))
             }
+            .padding(.horizontal, 12)
         }
         .fontDesign(.rounded)
-        .padding(.leading, 8)
-        .padding(.trailing, 10)
-        .padding(.top, 2)
-        .padding(.bottom, 12)
-        .background(.questionTint, in: .rect(cornerRadius: 22, style: .continuous))
+        .padding(.bottom, 14)
+        .background(.questionTint, in: .rect(cornerRadius: 26, style: .continuous))
         .onChange(of: dictation.state) {
             if dictation.state == .off, dictation.trouble != nil { onNeedingRoom() }
         }
@@ -325,7 +332,7 @@ private struct AnswerPanel: View {
                     }
                 }
         } else {
-            TextField("What did they say?", text: text, prompt: Text("What did they say? (optional)").foregroundStyle(.quiet), axis: .vertical)
+            TextField("What did they say?", text: text, prompt: Text("What did they say?").foregroundStyle(.quiet), axis: .vertical)
                 .lineLimit(1...6)
                 .submitLabel(.done)
                 .accessibilityLabel("What did they say?")
@@ -353,7 +360,7 @@ private struct AnswerPanel: View {
         Task {
             await settle()
             var new = question
-            new.resolved = isResolved ? question.resolved ?? .now : nil
+            if !isResolved { new.resolved = nil }
             new.answer = text.wrappedValue.oneLine.isEmpty ? nil : text.wrappedValue.oneLine
             close(question, new)
         }

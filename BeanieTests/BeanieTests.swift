@@ -858,7 +858,15 @@ struct DraftTests {
         answered.answer = "Yes.\nOne layer more than us."
         store.update(answered, from: resolved)
         #expect(store.questions == [answered])
-        store.undo()
+        #expect(store.toast?.message == "Note saved")
+        // Back on the list and resolved again, the note stays.
+        var again = answered
+        again.resolved = nil
+        store.update(again, from: answered)
+        #expect(store.questions == [again])
+        store.update(answered, from: again)
+        #expect(store.questions == [answered])
+        store.update(resolved, from: answered)
         #expect(store.questions == [resolved])
         store.update(question, from: resolved)
         #expect(store.toast?.message == "Back on the list")

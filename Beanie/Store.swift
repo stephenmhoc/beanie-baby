@@ -504,7 +504,7 @@ final class Store {
         guard let old = self.question(question.id) else { return add(question) }
         let new = old.applying(changesFrom: original, to: question)
         guard insert(new) else { return false }
-        let done = original.resolved == nil && question.resolved != nil ? "Resolved" : original.resolved != nil && question.resolved == nil ? "Back on the list" : "Question changed"
+        let done = original.resolved == nil && question.resolved != nil ? "Resolved" : original.resolved != nil && question.resolved == nil ? "Back on the list" : original.answer != question.answer ? "Note saved" : "Question changed"
         show(done) { [weak self] in
             guard let self, let now = self.question(old.id) else { return }
             self.insert(now.applying(changesFrom: new, to: old))

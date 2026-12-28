@@ -261,67 +261,72 @@ final class BeanieUITests: XCTestCase {
         XCTAssert(app.buttons["Days"].waitForExistence(timeout: 10))
         app.buttons["Days"].tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'For the pediatrician'")).firstMatch.tap()
-        // Resolved without saying anything more.
+        // One tap, and nothing to fill in.
         XCTAssert(app.buttons["Resolve How long can she sleep before we wake her to eat?"].waitForExistence(timeout: 5))
         app.buttons["Resolve How long can she sleep before we wake her to eat?"].tap()
-        XCTAssert(app.buttons["Resolve"].waitForExistence(timeout: 5))
-        sleep(1)
-        capture("65 resolving")
-        app.buttons["Resolve"].tap()
-        XCTAssert(app.staticTexts["Resolved"].waitForExistence(timeout: 5))
-        XCTAssert(app.staticTexts["2 to ask"].exists)
-
-        // And with an answer.
+        XCTAssert(app.staticTexts["2 to ask"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Save"].exists)
+        app.buttons["Undo"].tap()
+        XCTAssert(app.staticTexts["3 to ask"].waitForExistence(timeout: 5))
         app.buttons["Resolve Is all this sneezing okay?"].tap()
+        XCTAssert(app.staticTexts["2 to ask"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("65 resolved")
+
+        // A note later. Clear of the buttons at the bottom, and of what just got saved above them.
+        let bar = app.buttons["Type a question"].frame.minY - 70
+        let done = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Is all this sneezing'")).firstMatch
+        func reach(_ card: XCUIElement) {
+            for _ in 0..<4 where !(card.exists && card.frame.maxY < bar) { app.swipeUp(velocity: .slow) }
+        }
+        reach(done)
+        done.tap()
         // Said, and then away from it: what was said is still there after coming back.
-        XCTAssert(app.buttons["Say the answer"].waitForExistence(timeout: 5))
-        app.buttons["Say the answer"].tap()
+        XCTAssert(app.buttons["Say the note"].waitForExistence(timeout: 5))
+        app.buttons["Say the note"].tap()
         XCTAssert(app.staticTexts["Should we wake her at night to eat?"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'For the pediatrician'")).firstMatch.tap()
-        XCTAssert(app.buttons["Resolve Is all this sneezing okay?"].waitForExistence(timeout: 5))
-        app.buttons["Resolve Is all this sneezing okay?"].tap()
-        let said = app.descendants(matching: .any)["What did they say?"].firstMatch
-        XCTAssert(said.waitForExistence(timeout: 5))
-        XCTAssertEqual(said.value as? String, "Should we wake her at night to eat?")
-        // Taking the tick back forgets it.
-        app.buttons["Cancel"].tap()
-        XCTAssert(app.buttons["Resolve Is all this sneezing okay?"].waitForExistence(timeout: 5))
-        app.buttons["Resolve Is all this sneezing okay?"].tap()
-        let answer = app.descendants(matching: .any)["What did they say?"].firstMatch
-        XCTAssert(answer.waitForExistence(timeout: 5))
-        answer.tap()
-        answer.typeText("Yes, it clears her nose")
-        sleep(1)
-        capture("66 answering")
-        XCTAssert(app.buttons["Resolve"].isHittable)
-        app.buttons["Resolve"].tap()
-        XCTAssert(app.staticTexts["1 to ask"].waitForExistence(timeout: 5))
-        sleep(1)
-        capture("67 resolved")
-
-        // Back on the list.
-        let done = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Resolved' AND label CONTAINS 'sneezing'")).firstMatch
-        for _ in 0..<4 where !(done.exists && done.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssert(app.staticTexts["2 to ask"].waitForExistence(timeout: 5))
+        reach(done)
         done.tap()
-        XCTAssert(app.buttons["Ask again"].waitForExistence(timeout: 5))
+        let note = app.descendants(matching: .any)["What did they say?"].firstMatch
+        XCTAssert(note.waitForExistence(timeout: 5))
+        XCTAssertEqual(note.value as? String, "Should we wake her at night to eat?")
+        // Cancel forgets it.
+        app.buttons["Cancel"].tap()
+        XCTAssert(app.buttons["Cancel"].waitForNonExistence(timeout: 5))
+        reach(done)
+        done.tap()
+        XCTAssert(note.waitForExistence(timeout: 5))
         sleep(1)
-        capture("68 answer again")
-        app.buttons["Say the answer"].tap()
-        XCTAssert(app.buttons["Stop listening"].waitForExistence(timeout: 5))
-        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'to eat?'")).firstMatch.waitForExistence(timeout: 5))
-        app.buttons["Stop listening"].tap()
-        XCTAssert(app.buttons["Say the answer"].waitForExistence(timeout: 5))
-        app.buttons["Ask again"].tap()
+        capture("66 note")
+        note.tap()
+        note.typeText("Yes, it clears her nose")
+        sleep(1)
+        capture("67 typing a note")
+        XCTAssert(app.buttons["Save"].isHittable)
+        app.buttons["Save"].tap()
+        XCTAssert(app.staticTexts["Note saved"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("68 noted")
+
+        // Another tap on its circle, and it's back on the list with its note.
+        let again = app.buttons["Ask again: Is all this sneezing okay?"]
+        XCTAssert(again.waitForExistence(timeout: 5))
+        reach(again)
+        again.tap()
         XCTAssert(app.staticTexts["Back on the list"].waitForExistence(timeout: 5))
         // With very large text, the top has scrolled away.
-        for _ in 0..<4 where !app.staticTexts["2 to ask"].exists { app.swipeDown(velocity: .slow) }
-        XCTAssert(app.staticTexts["2 to ask"].exists)
+        for _ in 0..<4 where !app.staticTexts["3 to ask"].exists { app.swipeDown(velocity: .slow) }
+        XCTAssert(app.staticTexts["3 to ask"].exists)
+        XCTAssert(app.buttons.matching(NSPredicate(format: "label CONTAINS 'clears her nose'")).firstMatch.exists)
 
         // Changing one, then deleting it.
-        let vitamins = app.buttons.matching(NSPredicate(format: "label CONTAINS 'vitamin D' AND label BEGINSWITH 'To ask'")).firstMatch
+        let vitamins = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Do we need vitamin D'")).firstMatch
         for _ in 0..<4 where !(vitamins.exists && vitamins.isHittable) { app.swipeDown(velocity: .slow) }
-        vitamins.tap()
+        // On its first line. With very large text, its middle is behind the buttons.
+        vitamins.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
         XCTAssert(app.staticTexts["Edit question"].waitForExistence(timeout: 5))
         sleep(1)
         capture("69 editing")
@@ -437,11 +442,13 @@ final class BeanieUITests: XCTestCase {
         XCTAssert(app.staticTexts["4 to ask"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts.matching(identifier: "Question saved").count, 1)
         app.buttons["Resolve Is all this sneezing okay?"].tap()
-        XCTAssert(app.buttons["Resolve"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts["3 to ask"].waitForExistence(timeout: 5))
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Is all this sneezing'")).firstMatch.tap()
+        XCTAssert(app.buttons["Save"].waitForExistence(timeout: 5))
         sleep(1)
         capture("59 landscape resolving")
-        app.buttons["Resolve"].tap()
-        XCTAssert(app.staticTexts["3 to ask"].waitForExistence(timeout: 5))
+        app.buttons["Save"].tap()
+        XCTAssert(app.buttons["Save"].waitForNonExistence(timeout: 5))
     }
 
     func testOnAnIPad() throws {
