@@ -205,6 +205,148 @@ final class BeanieUITests: XCTestCase {
         capture("28 weekday")
     }
 
+    func testQuestionsForThePediatrician() throws {
+        try skipOnIPad()
+        let app = launch()
+        XCTAssert(app.buttons["Days"].waitForExistence(timeout: 10))
+        app.buttons["Days"].tap()
+        let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'For the pediatrician'")).firstMatch
+        XCTAssert(card.waitForExistence(timeout: 5))
+        capture("60 days card")
+        card.tap()
+        XCTAssert(app.staticTexts["3 to ask"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("61 questions")
+
+        // The microphone listens at once, and the words stay when changing over to the keyboard.
+        app.buttons["Talk to add a question"].tap()
+        XCTAssert(app.staticTexts["Listening"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts["Should we wake her at night to eat?"].waitForExistence(timeout: 5))
+        capture("62 listening")
+        app.buttons["Type"].tap()
+        let words = app.descendants(matching: .any)["Question"].firstMatch
+        XCTAssert(words.waitForExistence(timeout: 5))
+        XCTAssertEqual(words.value as? String, "Should we wake her at night to eat?")
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
+        capture("63 said then typing")
+        assertClear(words, of: app.buttons["Save"])
+        app.buttons["Save"].tap()
+        XCTAssert(app.staticTexts["Question saved"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts["4 to ask"].exists)
+
+        // Saved straight from listening.
+        app.buttons["Talk to add a question"].tap()
+        XCTAssert(app.staticTexts["Should we wake her at night to eat?"].waitForExistence(timeout: 5))
+        app.buttons["Save"].tap()
+        XCTAssert(app.staticTexts["5 to ask"].waitForExistence(timeout: 5))
+        app.buttons["Undo"].tap()
+        XCTAssert(app.staticTexts["4 to ask"].waitForExistence(timeout: 5))
+
+        // The bar opens the keyboard.
+        app.buttons["Type a question"].tap()
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Save"].isEnabled)
+        words.typeText("When is her next shot?")
+        sleep(1)
+        capture("64 typing")
+        app.buttons["Save"].tap()
+        XCTAssert(app.staticTexts["5 to ask"].waitForExistence(timeout: 5))
+
+    }
+
+    func testResolvingQuestions() throws {
+        try skipOnIPad()
+        let app = launch()
+        XCTAssert(app.buttons["Days"].waitForExistence(timeout: 10))
+        app.buttons["Days"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'For the pediatrician'")).firstMatch.tap()
+        // Resolved without saying anything more.
+        XCTAssert(app.buttons["Resolve How long can she sleep before we wake her to eat?"].waitForExistence(timeout: 5))
+        app.buttons["Resolve How long can she sleep before we wake her to eat?"].tap()
+        XCTAssert(app.buttons["Resolve"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("65 resolving")
+        app.buttons["Resolve"].tap()
+        XCTAssert(app.staticTexts["Resolved"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts["2 to ask"].exists)
+
+        // And with an answer.
+        app.buttons["Resolve Is all this sneezing okay?"].tap()
+        // Said, and then away from it: what was said is still there after coming back.
+        XCTAssert(app.buttons["Say the answer"].waitForExistence(timeout: 5))
+        app.buttons["Say the answer"].tap()
+        XCTAssert(app.staticTexts["Should we wake her at night to eat?"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'For the pediatrician'")).firstMatch.tap()
+        XCTAssert(app.buttons["Resolve Is all this sneezing okay?"].waitForExistence(timeout: 5))
+        app.buttons["Resolve Is all this sneezing okay?"].tap()
+        let said = app.descendants(matching: .any)["What did they say?"].firstMatch
+        XCTAssert(said.waitForExistence(timeout: 5))
+        XCTAssertEqual(said.value as? String, "Should we wake her at night to eat?")
+        // Taking the tick back forgets it.
+        app.buttons["Cancel"].tap()
+        XCTAssert(app.buttons["Resolve Is all this sneezing okay?"].waitForExistence(timeout: 5))
+        app.buttons["Resolve Is all this sneezing okay?"].tap()
+        let answer = app.descendants(matching: .any)["What did they say?"].firstMatch
+        XCTAssert(answer.waitForExistence(timeout: 5))
+        answer.tap()
+        answer.typeText("Yes, it clears her nose")
+        sleep(1)
+        capture("66 answering")
+        XCTAssert(app.buttons["Resolve"].isHittable)
+        app.buttons["Resolve"].tap()
+        XCTAssert(app.staticTexts["1 to ask"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("67 resolved")
+
+        // Back on the list.
+        let done = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Resolved' AND label CONTAINS 'sneezing'")).firstMatch
+        for _ in 0..<4 where !(done.exists && done.isHittable) { app.swipeUp(velocity: .slow) }
+        done.tap()
+        XCTAssert(app.buttons["Ask again"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("68 answer again")
+        app.buttons["Say the answer"].tap()
+        XCTAssert(app.buttons["Stop listening"].waitForExistence(timeout: 5))
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'to eat?'")).firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Stop listening"].tap()
+        XCTAssert(app.buttons["Say the answer"].waitForExistence(timeout: 5))
+        app.buttons["Ask again"].tap()
+        XCTAssert(app.staticTexts["Back on the list"].waitForExistence(timeout: 5))
+        // With very large text, the top has scrolled away.
+        for _ in 0..<4 where !app.staticTexts["2 to ask"].exists { app.swipeDown(velocity: .slow) }
+        XCTAssert(app.staticTexts["2 to ask"].exists)
+
+        // Changing one, then deleting it.
+        let vitamins = app.buttons.matching(NSPredicate(format: "label CONTAINS 'vitamin D' AND label BEGINSWITH 'To ask'")).firstMatch
+        for _ in 0..<4 where !(vitamins.exists && vitamins.isHittable) { app.swipeDown(velocity: .slow) }
+        vitamins.tap()
+        XCTAssert(app.staticTexts["Edit question"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("69 editing")
+        app.buttons["Delete"].tap()
+        XCTAssert(app.staticTexts["Question deleted"].waitForExistence(timeout: 5))
+    }
+
+    func testTalkingNeedsTheMicrophone() throws {
+        try skipOnIPad()
+        let app = launch("-nomic", "-empty")
+        XCTAssert(app.buttons["Dad"].waitForExistence(timeout: 10))
+        app.buttons["Dad"].tap()
+        app.buttons["Start logging"].tap()
+        app.buttons["Days"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'For the pediatrician'")).firstMatch.tap()
+        XCTAssert(app.staticTexts["No questions yet"].waitForExistence(timeout: 5))
+        capture("70 no questions")
+        // There's always the keyboard.
+        app.buttons["Talk to add a question"].tap()
+        XCTAssert(app.buttons["Open Settings"].waitForExistence(timeout: 5))
+        XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
+        capture("71 no microphone")
+    }
+
     func testTheSimpleLook() throws {
         try skipOnIPad()
         let app = launch()
@@ -249,12 +391,59 @@ final class BeanieUITests: XCTestCase {
         app.buttons["Close"].tap()
         XCTAssert(app.buttons["Close"].waitForNonExistence(timeout: 5))
         app.buttons["Days"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'For the pediatrician'")).firstMatch.tap()
+        XCTAssert(app.buttons["Type a question"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("46 simple questions")
+        app.buttons["Type a question"].tap()
+        XCTAssert(app.staticTexts["New question"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("47 simple question")
+        app.buttons["Close"].tap()
+        XCTAssert(app.buttons["Close"].waitForNonExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Yesterday'")).firstMatch.tap()
         sleep(1)
         capture("45 simple day")
     }
 
     /// Only on an iPad: today and the days side by side, whichever way it's held.
+    func testQuestionsOnAnIPad() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = launch()
+        let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'For the pediatrician'")).firstMatch
+        XCTAssert(card.waitForExistence(timeout: 10))
+        card.tap()
+        XCTAssert(app.staticTexts["3 to ask"].waitForExistence(timeout: 5))
+        XCTAssert(app.buttons["Feed"].isHittable)
+        sleep(1)
+        capture("58 landscape questions")
+        app.buttons["Talk to add a question"].tap()
+        XCTAssert(app.staticTexts["Should we wake her at night to eat?"].waitForExistence(timeout: 5))
+        // Turning it keeps what was said.
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        XCTAssert(app.staticTexts["Should we wake her at night to eat?"].exists)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        app.buttons["Type"].tap()
+        XCTAssert(app.descendants(matching: .any)["Question"].firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
+        capture("59 landscape question")
+        XCTAssert(app.buttons["Save"].isHittable)
+        app.buttons["Save"].tap()
+        XCTAssert(app.staticTexts["4 to ask"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts.matching(identifier: "Question saved").count, 1)
+        app.buttons["Resolve Is all this sneezing okay?"].tap()
+        XCTAssert(app.buttons["Resolve"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("59 landscape resolving")
+        app.buttons["Resolve"].tap()
+        XCTAssert(app.staticTexts["3 to ask"].waitForExistence(timeout: 5))
+    }
+
     func testOnAnIPad() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
         defer { XCUIDevice.shared.orientation = .portrait }

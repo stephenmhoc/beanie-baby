@@ -32,6 +32,8 @@ targets:
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         # So "Hey Siri, log pee in Beanie" works too.
         INAlternativeAppNames: [{INAlternativeAppName: Beanie}]
+        # For saying a question instead of typing it.
+        NSMicrophoneUsageDescription: So you can say a question for the pediatrician instead of typing it. It’s turned into text on this device.
         # Lets an invite link open the app.
         CKSharingSupported: true
         # Entries logged on other phones arrive by silent push.

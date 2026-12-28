@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreData
 import Foundation
 import Observation
@@ -835,6 +836,115 @@ struct DraftTests {
         store.undo()
         #expect(store.log.entries == [before])
         #expect(store.toast == nil)
+    }
+
+    @Test func questionsStayOutOfTheLog() throws {
+        store.add(LogEntry(kind: .pee, at: .now, by: "Dad"))
+        let asked = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let question = Question(text: "Is she warm enough?", at: asked, by: "Mom")
+        store.add(question)
+        #expect(store.questions == [question])
+        #expect(store.log.entries.map(\.kind) == [.pee])
+        #expect(store.toast?.message == "Question saved")
+        // Versions from before there were questions read entries like this, and leave out what they don't know.
+        #expect(Kind(rawValue: Question.kind) == nil)
+
+        // Resolved, with nothing more to say about it.
+        var resolved = question
+        resolved.resolved = asked + 60
+        store.update(resolved, from: question)
+        #expect(store.questions == [resolved])
+        var answered = resolved
+        answered.answer = "Yes.\nOne layer more than us."
+        store.update(answered, from: resolved)
+        #expect(store.questions == [answered])
+        store.undo()
+        #expect(store.questions == [resolved])
+        store.update(question, from: resolved)
+        #expect(store.toast?.message == "Back on the list")
+        #expect(store.questions == [question])
+
+        store.delete(question)
+        #expect(store.questions.isEmpty)
+        store.undo()
+        #expect(store.questions == [question])
+        #expect(store.log.entries.count == 1)
+    }
+
+    @Test func twoPeopleCanChangeOneQuestion() throws {
+        let original = Question(text: "Vitamin D?", at: .now, by: "Mom")
+        store.add(original)
+        var dads = original
+        (dads.resolved, dads.answer) = (Date(timeIntervalSinceReferenceDate: 800_000_000), "Yes, daily")
+        store.update(dads, from: original)
+        // Opened before that arrived.
+        var moms = original
+        moms.text = "Vitamin D drops?"
+        store.update(moms, from: original)
+        #expect(store.questions.map(\.text) == ["Vitamin D drops?"])
+        #expect(store.questions.map(\.answer) == ["Yes, daily"])
+        #expect(store.questions[0].resolved != nil)
+        // Each in an entry of its own, so iCloud never has to choose between a new wording and an answer.
+        let rows = try store.context.fetch(Entry.fetchRequest())
+        #expect(Set(rows.map(\.note)) == ["Vitamin D drops?", "Yes, daily"])
+        #expect(Set(rows.map(\.id)) == [original.id])
+        // Both resolved it offline: the one that says something counts.
+        let other = Entry(context: store.context)
+        (other.id, other.kind, other.at, other.note, other.amount) = (original.id, Question.answerKind, original.at, "", 900_000_000)
+        #expect(Question.all(in: rows + [other]).map(\.answer) == ["Yes, daily"])
+        store.context.delete(other)
+        // Deleted by one while the other changed it.
+        store.delete(store.questions[0])
+        #expect(try store.context.count(for: Entry.fetchRequest()) == 0)
+        store.update(moms, from: original)
+        #expect(store.questions.map(\.text) == ["Vitamin D drops?"])
+    }
+
+    @Test func whatIsLeftToAskComesFirst() {
+        func question(_ text: String, _ day: Int, resolved: Int? = nil) -> Question {
+            Question(text: text, at: date(day, 12), by: "Mom", resolved: resolved.map { date($0, 12) })
+        }
+        let all = [question("a", 20), question("b", 24, resolved: 25), question("c", 23), question("d", 19, resolved: 26)]
+        #expect(Question.inOrder(all).map(\.text) == ["c", "a", "d", "b"])
+        // Two copies of one, after a deletion crossed with an edit.
+        var copy = all[0]
+        copy.resolved = date(26, 12)
+        #expect(Question.inOrder([all[0], copy]) == [copy])
+        #expect(Question.inOrder([copy, all[0]]) == [copy])
+        #expect(all[0].asked(today: date(20, 18), calendar: calendar).hasPrefix("Mom, today at "))
+        #expect(all[0].asked(today: date(21, 18), calendar: calendar).hasPrefix("Mom, yesterday at "))
+        #expect(all[0].asked(today: date(23, 18), calendar: calendar).hasPrefix("Mom, Sunday at "))
+        #expect(Question(text: "a", at: date(20, 12), by: "").asked(today: date(20, 18), calendar: calendar).hasPrefix("Today at "))
+    }
+
+    @Test func soundKeepsItsLengthWhenConverted() throws {
+        let from = try #require(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
+        let to = try #require(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true))
+        let converter = Converter(to: to)
+        var frames = 0
+        for _ in 0..<50 {
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: from, frameCapacity: 4800))
+            buffer.frameLength = 4800
+            frames += Int(converter.convert(buffer)?.frameLength ?? 0)
+        }
+        // Five seconds, give or take what's still inside.
+        #expect(abs(frames - 80000) < 200)
+    }
+
+    @Test func hearsWordsAsTheySettle() {
+        var heard = Heard()
+        heard.take(.init(text: "Is it", isSettled: false))
+        heard.take(.init(text: "Is it okay", isSettled: false))
+        #expect(heard.text == "Is it okay" && heard.settled.isEmpty)
+        heard.take(.init(text: "Is she okay?", isSettled: true))
+        heard.take(.init(text: " And", isSettled: false))
+        #expect(heard.text == "Is she okay? And")
+        // Without a space of its own.
+        heard.take(.init(text: "And warm", isSettled: true))
+        heard.take(.init(text: "?", isSettled: false))
+        #expect(heard.text == "Is she okay? And warm?")
+        #expect("Also: ".adding(heard.text) == "Also: Is she okay? And warm?")
+        #expect("Typed".adding("") == "Typed" && "".adding(" Said ") == "Said")
     }
 
     @Test func editsToDifferentPartsBothSurvive() {

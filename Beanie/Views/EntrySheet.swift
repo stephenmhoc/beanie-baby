@@ -181,7 +181,7 @@ struct EntrySheet: View {
                 }
                 Button("Save") { save() }
                     .font(.title2.weight(.heavy))
-                    .buttonStyle(Pillow(isFeed: draft.isFeed, isOn: true, height: 68))
+                    .buttonStyle(Pillow(tone: draft.isFeed ? .feed : .diaper, isOn: true, height: 68))
                     .disabled(draft.kind == nil)
                     // Faded over glass, it would take on whatever is behind.
                     .background(draft.kind == nil ? .ground : .clear, in: .rect(cornerRadius: 26, style: .continuous))
@@ -375,7 +375,7 @@ struct EntrySheet: View {
                 Text(kind == .bothSides ? "Both" : kind.name).font(.title3.weight(.heavy))
             }
         }
-        .buttonStyle(Pillow(isFeed: kind.isFeed, isOn: isOn, height: height))
+        .buttonStyle(Pillow(tone: kind.isFeed ? .feed : .diaper, isOn: isOn, height: height))
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 

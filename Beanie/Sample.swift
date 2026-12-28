@@ -33,6 +33,13 @@ extension Store {
                 store.add(LogEntry(kind: kind, amount: amount, at: .now - (Double(back) * 24 + hours) * 3600, by: who, note: notes[hours]))
             }
         }
+        for (text, days, who, answer) in [
+            ("Is all this sneezing okay?", 0.2, "Mom", nil), ("How long can she sleep before we wake her to eat?", 1.1, "Dad", nil),
+            ("Do we need vitamin D drops if she gets both breast milk and formula?", 3, "Mom", nil),
+            ("Is the peeling skin on her feet normal?", 4, "Dad", "Yes, it goes away by itself."), ("Can we call at night?", 5, "Mom", "Any time, on the main number. At night a nurse calls back within the hour."),
+        ] as [(String, Double, String, String?)] {
+            store.add(Question(text: text, at: .now - days * 86400, by: who, resolved: answer.map { _ in .now - days * 86400 + 3600 }, answer: answer))
+        }
         store.dismissToast()
         return store
     }

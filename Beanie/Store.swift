@@ -25,6 +25,8 @@ final class Store {
     /// When the baby was born, once someone has filled it in.
     private(set) var born: Date?
     private(set) var log = Log()
+    /// For the pediatrician: to ask first, then the resolved ones.
+    private(set) var questions: [Question] = []
     /// Some moment today, kept current across midnight and time zones.
     private(set) var today = Date.now
     private(set) var toast: Toast?
@@ -51,6 +53,10 @@ final class Store {
     var wantsFeed = false
     /// What the entry sheet opens with, whichever page asked for it.
     var draft: Draft?
+    /// The same for a question.
+    var questionDraft: QuestionDraft?
+    /// Answers begun and not saved yet, by question. They survive leaving the page.
+    var answerDrafts: [UUID: String] = [:]
     /// An entry sheet is open, wherever.
     var isEntering = false
 
@@ -92,7 +98,7 @@ final class Store {
     @ObservationIgnored private var knownBabies: Set<UUID> = []
     private var chosenBabyID: UUID?
 
-    private var context: NSManagedObjectContext { container.viewContext }
+    var context: NSManagedObjectContext { container.viewContext }
 
     static let model: NSManagedObjectModel = {
         let url = Bundle(for: Baby.self).url(forResource: "Beanie", withExtension: "momd")!
@@ -484,6 +490,36 @@ final class Store {
         show("Deleted \(describe(old))") { [weak self] in self?.insert(old) }
     }
 
+    // MARK: Questions
+
+    @discardableResult func add(_ question: Question) -> Bool {
+        guard insert(question) else { return false }
+        show("Question saved") { [weak self] in self?.erase(question.id) }
+        return true
+    }
+
+    /// `original` is what the person started from, which may no longer be what's here.
+    @discardableResult func update(_ question: Question, from original: Question) -> Bool {
+        // Someone deleted it meanwhile. Saving it again says it should stay.
+        guard let old = self.question(question.id) else { return add(question) }
+        let new = old.applying(changesFrom: original, to: question)
+        guard insert(new) else { return false }
+        let done = original.resolved == nil && question.resolved != nil ? "Resolved" : original.resolved != nil && question.resolved == nil ? "Back on the list" : "Question changed"
+        show(done) { [weak self] in
+            guard let self, let now = self.question(old.id) else { return }
+            self.insert(now.applying(changesFrom: new, to: old))
+        }
+        return true
+    }
+
+    func delete(_ question: Question) {
+        guard let old = self.question(question.id) else { return }
+        erase(old.id)
+        show("Question deleted") { [weak self] in self?.insert(old) }
+    }
+
+    private func question(_ id: UUID) -> Question? { Question.inOrder(Question.all(in: rows(id))).first }
+
     func undo() {
         undoAction?()
         dismissToast()
@@ -507,18 +543,31 @@ final class Store {
 
     @discardableResult private func insert(_ entry: LogEntry) -> Bool { place(entry) && save() }
 
+    /// Also changes what's there already.
+    @discardableResult private func insert(_ question: Question) -> Bool {
+        let rows = rows(question.id), isAnswered = question.resolved != nil || question.answer != nil
+        return write(question.text.oneLine, 0, Question.kind, of: question, to: rows)
+            && write(question.answer ?? "", question.resolved?.timeIntervalSinceReferenceDate ?? 0, Question.answerKind, of: question, to: rows, isNeeded: isAnswered)
+            && save()
+    }
+
     private func place(_ entry: LogEntry) -> Bool {
+        guard let row = newRow(entry.id) else { return false }
+        write(entry, to: row)
+        return true
+    }
+
+    private func newRow(_ id: UUID) -> Entry? {
         guard let baby else {
             problem = "That didn’t save, because this log is no longer shared with you."
-            return false
+            return nil
         }
         let row = Entry(context: context)
         // An entry has to live in the same database as its baby, or it never reaches the others.
         if let store = baby.objectID.persistentStore { context.assign(row, to: store) }
-        row.id = entry.id
+        row.id = id
         row.baby = baby
-        write(entry, to: row)
-        return true
+        return row
     }
 
     /// Leaves alone what hasn't changed, so it can't overwrite what someone else changed meanwhile.
@@ -529,6 +578,22 @@ final class Store {
         if row.at != entry.at { row.at = entry.at }
         if row.by != entry.by { row.by = entry.by }
         if row.note != entry.note { row.note = entry.note }
+    }
+
+    private func write(_ note: String, _ amount: Double, _ kind: String, of question: Question, to rows: [Entry], isNeeded: Bool = true) -> Bool {
+        var rows = rows.filter { $0.kind == kind }
+        if rows.isEmpty, isNeeded {
+            guard let row = newRow(question.id) else { return false }
+            row.kind = kind
+            rows = [row]
+        }
+        for row in rows {
+            if row.amount != amount { row.amount = amount }
+            if row.at != question.at { row.at = question.at }
+            if row.by != question.by { row.by = question.by }
+            if row.note != note { row.note = note }
+        }
+        return true
     }
 
     private func erase(_ id: UUID) {
@@ -585,13 +650,17 @@ final class Store {
         born = baby?.born?.fromBirthday
         guard let baby else {
             log = Log()
+            questions = []
             publish()
             return
         }
         let rows = Entry.fetchRequest()
         rows.predicate = NSPredicate(format: "baby == %@", baby)
-        let updated = Log(((try? context.fetch(rows)) ?? []).compactMap(LogEntry.init), born: born)
+        let found = (try? context.fetch(rows)) ?? []
+        let updated = Log(found.compactMap(LogEntry.init), born: born)
         if updated != log { log = updated }
+        let asked = Question.inOrder(Question.all(in: found))
+        if asked != questions { questions = asked }
         publish()
     }
 

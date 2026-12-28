@@ -5,7 +5,9 @@ struct DaysView: View {
 
     var body: some View {
         List {
+            Section { NavigationLink(value: Page.questions) { QuestionsCard() }.listRowBackground(Color.card) }
             Section {
+                if store.log.days.isEmpty { ContentUnavailableView("No days yet", systemImage: "calendar").listRowBackground(Color.clear) }
                 ForEach(store.log.days) { day in
                     NavigationLink(value: Page.day(day.start)) { DayRow(day: day, today: store.today) }
                         .listRowBackground(Color.card)
@@ -14,9 +16,7 @@ struct DaysView: View {
                 if !store.log.days.isEmpty { ShadeKey().fontDesign(.rounded).textCase(nil) }
             }
         }
-        .overlay {
-            if store.log.days.isEmpty { ContentUnavailableView("No days yet", systemImage: "calendar") }
-        }
+        .listSectionSpacing(12)
         .readable()
         .scrollContentBackground(.hidden)
         .background(.ground)

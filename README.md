@@ -7,6 +7,9 @@ iCloud already on each device.
 - `Beanie/Store.swift`: Core Data synced by `NSPersistentCloudKitContainer`. The log lives in the private iCloud database
   of whoever started it, and in the shared one of everyone they invite. SwiftData can't share between people.
 - `Beanie/NoteReader.swift`: reads a log kept by hand in Apple Notes, for Settings → Import from Notes
+- `Beanie/Question.swift`: questions for the pediatrician. A question and its answer are entries too, of kinds that older
+  builds skip, so they sync like the rest and the iCloud schema stays as it is
+- `Beanie/Dictation.swift`, `Beanie/Recognizer.swift`: the microphone, and speech into text on the device
 - `Beanie/Views/`: the screens
 - `BeanieWidgets/`: the widget and controls. Their buttons run in the app (`Beanie/Quick.swift`), which alone touches the
   log and leaves the latest entries in the app group for them to show.

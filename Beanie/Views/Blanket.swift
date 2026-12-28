@@ -227,9 +227,12 @@ private struct Pane: ViewModifier {
     }
 }
 
+/// What an entry sheet is about, for its colours.
+enum Tone { case feed, diaper, question }
+
 /// A soft button that gives when it's pressed. In the simple look it's flat.
 struct Pillow: ButtonStyle {
-    let isFeed: Bool
+    let tone: Tone
     /// Filled with the full colour. Otherwise it only is for as long as it's held down.
     var isOn = false
     var height: CGFloat = 92
@@ -242,9 +245,11 @@ struct Pillow: ButtonStyle {
         let isSoft = store.look == .cozy
         let depth: CGFloat = isSoft ? 5 : 0
         let isFilled = isOn || isDown
-        let fill: Color = isFeed ? isFilled ? .feed : .pillow : isFilled ? .diaper : .pillowDiaper
-        let lip: Color = isFeed ? isFilled ? .feedLip : .pillowLip : isFilled ? .diaperLip : .pillowDiaperLip
-        let ink: Color = isFeed ? isFilled ? .white : .feedText : isFilled ? .onDiaper : .diaperText
+        let (fill, lip, ink): (Color, Color, Color) = switch tone {
+        case .feed: isFilled ? (.feed, .feedLip, .white) : (.pillow, .pillowLip, .feedText)
+        case .diaper: isFilled ? (.diaper, .diaperLip, .onDiaper) : (.pillowDiaper, .pillowDiaperLip, .diaperText)
+        case .question: isFilled ? (.question, .questionLip, .white) : (.pillow, .pillowQuestionLip, .questionText)
+        }
         return configuration.label
             .environment(\.isOnFill, isFilled)
             .lineLimit(1)
