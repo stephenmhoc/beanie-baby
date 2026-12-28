@@ -41,7 +41,8 @@ The build number is the commit count, so each upload needs a new commit. TestFli
 
 One-time setup, in order:
 
-1. **The key.** Put `ASC_KEY_ID` and `ASC_ISSUER_ID` in `.dev/appstore.env`. Bureau's key and file will do.
+1. **The key.** Put `ASC_KEY_ID` and `ASC_ISSUER_ID` in `~/.appstoreconnect/appstore.env`, which Bureau and Bench
+   share, and the key's `.p8` in `~/.appstoreconnect/private_keys/`.
 2. **The IDs.** The App ID needs iCloud (CloudKit, with the container), Push Notifications, App Groups and iCloud
    Extended Share Access, which one-time invite links depend on. The widgets have their own ID, with App Groups.
 3. **The iCloud schema.** Run the `CloudSchema` scheme's test on a device signed in to iCloud. A Mac with Apple silicon will do,
