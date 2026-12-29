@@ -217,11 +217,11 @@ private struct NoQuestions: View {
     let reason: Reason
 
     var body: some View {
-        VStack(spacing: 22) {
+        VStack(spacing: 14) {
             picture.accessibilityHidden(true)
-            VStack(spacing: 6) {
-                Text(title).font(.title2.weight(.heavy)).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
-                Text(message).font(.body.weight(.medium)).foregroundStyle(.quiet).frame(maxWidth: 300)
+            VStack(spacing: 4) {
+                Text(title).font(.headline).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+                Text(message).font(.subheadline.weight(.medium)).foregroundStyle(.quiet).frame(maxWidth: 270)
             }
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
@@ -232,27 +232,11 @@ private struct NoQuestions: View {
 
     @ViewBuilder private var picture: some View {
         if store.look == .cozy {
-            Image(.mascot).resizable().scaledToFit().frame(height: 106)
-                .offset(y: -4)
-                .frame(width: 164, height: 164)
-                .background(.questionTint, in: .circle)
-                .overlay(alignment: .bottomTrailing) {
-                    // Clear of her face.
-                    symbol.font(.system(size: 18, weight: .heavy)).foregroundStyle(.white)
-                        .frame(width: 40, height: 40)
-                        .background(.question, in: .circle)
-                        .padding(5)
-                        .background(.ground, in: .circle)
-                        .offset(x: 6, y: 2)
-                }
+            Image(.mascot).resizable().scaledToFit().frame(height: 76)
         } else {
-            symbol.font(.system(size: 34, weight: .bold)).foregroundStyle(.questionText)
-                .frame(width: 88, height: 88)
-                .background(.questionTint, in: .circle)
+            Image(systemName: reason == .allResolved ? "checkmark.bubble" : "questionmark.bubble").font(.system(size: 34)).foregroundStyle(.quiet)
         }
     }
-
-    private var symbol: Image { Image(systemName: reason == .allResolved ? "checkmark" : "questionmark") }
 
     private var title: String {
         switch reason {
@@ -301,15 +285,24 @@ private struct QuestionRow: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(isOpen ? "Resolve" : "Ask again:") \(question.text)")
             Button(action: edit) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(question.text).font(isOpen ? .body.weight(.semibold) : .callout.weight(.medium)).lineSpacing(3).foregroundStyle(isOpen ? .ink : .quiet)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(question.text).font(.body.weight(.medium)).lineSpacing(4).foregroundStyle(isOpen ? .ink : .quiet)
+                    // What they said stands apart from what was asked.
                     if let answer = question.answer {
-                        Text(answer).font(.body.weight(.semibold)).lineSpacing(3)
+                        Text(answer).font(.callout.weight(.medium)).lineSpacing(3).foregroundStyle(.ink)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 11)
+                            .background(.ground, in: .rect(cornerRadius: 16, style: .continuous))
                     }
                     if isOpen {
                         Text(question.asked(today: store.today)).font(.footnote.weight(.medium)).foregroundStyle(.quiet)
                     } else if question.answer == nil {
-                        Text("Add a note").font(.footnote.weight(.bold)).foregroundStyle(.questionText)
+                        HStack(spacing: 5) {
+                            Image(systemName: "pencil").accessibilityHidden(true)
+                            Text("Add a note")
+                        }
+                        .font(.footnote.weight(.bold)).foregroundStyle(.questionText)
                     }
                 }
                 .multilineTextAlignment(.leading)
@@ -332,15 +325,17 @@ private struct QuestionRow: View {
 /// In the card's corner, level with the first line, and easy to hit.
 private struct QuestionTick: View {
     let isOn: Bool
+    /// Stands out on the panel for a note. In the list, what's done is quieter than what's still to ask.
+    var isOnTint = false
     @ScaledMetric(relativeTo: .body) private var line = 22
 
     var body: some View {
         ZStack {
             if isOn {
-                Circle().fill(.question)
-                Image(systemName: "checkmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(.white)
+                Circle().fill(isOnTint ? .question : .questionTint)
+                Image(systemName: "checkmark").font(.system(size: 12, weight: .heavy)).foregroundStyle(isOnTint ? .white : .questionText)
             } else {
-                Circle().strokeBorder(.questionText, lineWidth: 2.5)
+                Circle().strokeBorder(.questionText.opacity(0.65), lineWidth: 2)
             }
         }
         .frame(width: 26, height: 26)
@@ -365,7 +360,7 @@ private struct AnswerPanel: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack(alignment: .top, spacing: 0) {
-                Button { save(isResolved: false) } label: { QuestionTick(isOn: true) }
+                Button { save(isResolved: false) } label: { QuestionTick(isOn: true, isOnTint: true) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Ask again: \(question.text)")
                 Text(question.text)
