@@ -64,7 +64,8 @@ struct TodayView: View {
                 }
                 .sharedBackgroundVisibility(store.babies.count > 1 ? .automatic : .hidden)
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    if showDay == nil { NavigationLink("Days", value: Page.days) }
+                    // More than the days by now: the questions are in there too.
+                    if showDay == nil { NavigationLink(value: Page.days) { Label("Details", systemImage: "chart.line.text.clipboard") } }
                     Button("Settings", systemImage: "gearshape") { showsSettings = true }
                 }
             }

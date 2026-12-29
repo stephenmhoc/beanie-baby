@@ -9,6 +9,8 @@ struct QuestionsView: View {
     @State private var answering: Question?
     @State private var dictation = Dictation()
     @State private var isScrolled = false
+    /// Either what's still to ask, as every visit starts with, or what's done.
+    @State private var showsResolved = false
 
     /// With the one being answered, even if someone else has just deleted it. Saving brings it back.
     private var questions: [Question] {
@@ -16,22 +18,25 @@ struct QuestionsView: View {
         return [answering] + store.questions
     }
 
+    /// The one being answered stays, even if someone else has just put it back on the list.
+    private var shown: [Question] {
+        questions.filter { showsResolved ? $0.resolved != nil || $0.id == answering?.id : $0.resolved == nil }
+    }
+
     var body: some View {
         ScrollViewReader { scroll in
             List {
                 Section {
-                    ForEach(questions.filter { $0.resolved == nil }) { row($0, scroll) }
+                    ForEach(shown) { row($0, scroll) }
+                    // In the list, so that it never covers the filter.
+                    if shown.isEmpty, !questions.isEmpty {
+                        ContentUnavailableView(showsResolved ? "Nothing resolved yet" : "Nothing left to ask", systemImage: showsResolved ? "questionmark.bubble" : "checkmark.bubble")
+                            .fontDesign(.rounded)
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                    }
                 } header: {
                     header
-                }
-                let resolved = questions.filter { $0.resolved != nil }
-                if !resolved.isEmpty {
-                    Section {
-                        ForEach(resolved) { row($0, scroll) }
-                    } header: {
-                        Text("Resolved").font(.headline.weight(.heavy)).fontDesign(.rounded).foregroundStyle(.quiet).textCase(nil)
-                            .listRowInsets(.init(top: 8, leading: 4, bottom: 6, trailing: 0))
-                    }
                 }
             }
         }
@@ -60,7 +65,7 @@ struct QuestionsView: View {
                 if let toast = store.toast, !isBesideToday { ToastView(toast: toast) }
                 // An answer needs the room, and has a microphone of its own.
                 // Hidden behind the sheet, or they'd show around it and through the keyboard.
-                if answering == nil { addBar.opacity(store.questionDraft == nil ? 1 : 0) }
+                if answering == nil || !showsResolved { addBar.opacity(store.questionDraft == nil ? 1 : 0) }
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
@@ -72,8 +77,14 @@ struct QuestionsView: View {
         .animation(.snappy, value: store.toast)
         .animation(.snappy, value: answering?.id)
         .animation(.snappy, value: store.questions)
+        .animation(.snappy, value: showsResolved)
         .tint(.questionText)
         .onChange(of: dictation.state) { if dictation.state == .off { keepWords(for: answering) } }
+        .onChange(of: showsResolved) { if answering != nil { leaveAnswer() } }
+        .onChange(of: store.questionDraft?.id) { old, new in
+            // One that was just added is where it can be seen.
+            if new == nil, let old, store.questions.contains(where: { $0.id == old && $0.resolved == nil }) { showsResolved = false }
+        }
         .onChange(of: scenePhase) { if scenePhase == .background { Task { await settle() } } }
         .onDisappear { Task { await settle() } }
     }
@@ -81,7 +92,7 @@ struct QuestionsView: View {
     /// Each on a card of its own.
     private func row(_ question: Question, _ scroll: ScrollViewProxy) -> some View {
         Group {
-            if let answering, answering.id == question.id {
+            if let answering, showsResolved, answering.id == question.id {
                 AnswerPanel(question: answering, dictation: dictation, settle: settle, close: close) {
                     // Once it's saved, the list stays where it is.
                     if self.answering?.id == question.id { withAnimation { scroll.scrollTo(question.id, anchor: .center) } }
@@ -100,19 +111,28 @@ struct QuestionsView: View {
 
     private var header: some View {
         let open = store.questions.count { $0.resolved == nil }
-        return HStack(spacing: 8) {
-            Text("Questions").font(.largeTitle.bold()).foregroundStyle(.ink).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 8)
-            if !store.questions.isEmpty {
-                Text(open == 0 ? "All resolved" : "\(open) to ask").font(.body.weight(.heavy)).foregroundStyle(.questionText).lineLimit(1).fixedSize()
-                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        return VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Text("Questions").font(.largeTitle.bold()).foregroundStyle(.ink).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                if !store.questions.isEmpty {
+                    Text(open == 0 ? "All resolved" : "\(open) to ask").font(.body.weight(.heavy)).foregroundStyle(.questionText).lineLimit(1).fixedSize()
+                        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                }
+            }
+            .onScrollVisibilityChange(threshold: 0.2) { isVisible in
+                withAnimation(.easeOut(duration: 0.15)) { isScrolled = !isVisible }
+            }
+            if !questions.isEmpty {
+                Picker("Show", selection: $showsResolved) {
+                    Text("Unresolved").tag(false)
+                    Text("Resolved").tag(true)
+                }
+                .pickerStyle(.segmented)
             }
         }
         .fontDesign(.rounded)
         .textCase(nil)
-        .onScrollVisibilityChange(threshold: 0.2) { isVisible in
-            withAnimation(.easeOut(duration: 0.15)) { isScrolled = !isVisible }
-        }
         .listRowInsets(.init(top: 0, leading: 0, bottom: 8, trailing: 0))
     }
 
@@ -149,7 +169,8 @@ struct QuestionsView: View {
         store.dismissToast()
         Task {
             await settle()
-            answering = question
+            // The other list may be showing by now.
+            if showsResolved { answering = question }
         }
     }
 
@@ -160,6 +181,15 @@ struct QuestionsView: View {
         if let new, !store.update(new, from: question) { return }
         store.answerDrafts[question.id] = nil
         answering = nil
+    }
+
+    /// The other list is showing. What was written so far stays with its question, as when leaving the page.
+    private func leaveAnswer() {
+        Task {
+            await settle()
+            // Unless it's back by now.
+            if !showsResolved { answering = nil }
+        }
     }
 
     /// Stops listening. What was said stays with its question.
