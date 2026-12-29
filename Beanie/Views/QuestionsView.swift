@@ -28,7 +28,7 @@ struct QuestionsView: View {
             List {
                 Section {
                     ForEach(shown) { row($0, scroll) }
-                    // In the list, so that it never covers the filter.
+                    // In the list, so that it stays below the header.
                     if shown.isEmpty, !questions.isEmpty {
                         ContentUnavailableView(showsResolved ? "Nothing resolved yet" : "Nothing left to ask", systemImage: showsResolved ? "questionmark.bubble" : "checkmark.bubble")
                             .fontDesign(.rounded)
@@ -58,6 +58,7 @@ struct QuestionsView: View {
                 Text("Questions").font(.headline).fontDesign(.rounded).opacity(isScrolled ? 1 : 0)
                     .accessibilityHidden(!isScrolled).accessibilityAddTraits(.isHeader)
             }
+            if !questions.isEmpty { ToolbarItem(placement: .topBarTrailing) { filter } }
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
             VStack(spacing: 12) {
@@ -109,30 +110,37 @@ struct QuestionsView: View {
         .listRowBackground(Color.clear)
     }
 
+    /// Like the one in Phone: out of the way, and coloured while it shows something else than usual.
+    private var filter: some View {
+        Menu {
+            Picker("Show", selection: $showsResolved) {
+                Label("Unresolved", systemImage: "circle").tag(false)
+                Label("Resolved", systemImage: "checkmark.circle").tag(true)
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            // Read out, as a value on it isn't up in the bar.
+            Label(showsResolved ? "Filter: Resolved" : "Filter: Unresolved", systemImage: "line.3.horizontal.decrease")
+        }
+        .tint(showsResolved ? .questionText : .ink)
+    }
+
     private var header: some View {
-        let open = store.questions.count { $0.resolved == nil }
-        return VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                Text("Questions").font(.largeTitle.bold()).foregroundStyle(.ink).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                if !store.questions.isEmpty {
-                    Text(open == 0 ? "All resolved" : "\(open) to ask").font(.body.weight(.heavy)).foregroundStyle(.questionText).lineLimit(1).fixedSize()
-                        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-                }
-            }
-            .onScrollVisibilityChange(threshold: 0.2) { isVisible in
-                withAnimation(.easeOut(duration: 0.15)) { isScrolled = !isVisible }
-            }
-            if !questions.isEmpty {
-                Picker("Show", selection: $showsResolved) {
-                    Text("Unresolved").tag(false)
-                    Text("Resolved").tag(true)
-                }
-                .pickerStyle(.segmented)
+        let open = store.questions.count { $0.resolved == nil }, resolved = store.questions.count - open
+        return HStack(spacing: 8) {
+            Text("Questions").font(.largeTitle.bold()).foregroundStyle(.ink).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            if !store.questions.isEmpty {
+                Text(showsResolved ? "\(resolved) resolved" : open == 0 ? "All resolved" : "\(open) to ask").font(.body.weight(.heavy)).foregroundStyle(.questionText).lineLimit(1).fixedSize()
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
             }
         }
         .fontDesign(.rounded)
         .textCase(nil)
+        .onScrollVisibilityChange(threshold: 0.2) { isVisible in
+            withAnimation(.easeOut(duration: 0.15)) { isScrolled = !isVisible }
+        }
         .listRowInsets(.init(top: 0, leading: 0, bottom: 8, trailing: 0))
     }
 
