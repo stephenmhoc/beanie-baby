@@ -41,6 +41,14 @@ struct Weight: Identifiable, Equatable, Sendable {
         return change == 0 ? "No change" : (change > 0 ? "+" : "−") + Self.text(abs(change))
     }
 
+    /// "−7%", or "+0.9%": how far it is from the birth weight. Nil if it's the same.
+    func percent(from birth: Weight) -> String? {
+        let change = ounces.rounded() - birth.ounces.rounded()
+        guard change != 0, birth.ounces > 0 else { return nil }
+        let percent = (abs(change) / birth.ounces.rounded() * 100).formatted(.number.precision(.fractionLength(0...1)))
+        return "\(change > 0 ? "+" : "−")\(percent)%"
+    }
+
     /// "+5 oz since Thursday"
     func changed(since earlier: Weight, today: Date, calendar: Calendar = .current) -> String {
         // Twice on one day, it's the time that tells them apart.
@@ -67,16 +75,15 @@ extension [Weight] {
     /// The last one before then, other than the one that's being changed.
     func before(_ date: Date, except id: UUID? = nil) -> Weight? { first { $0.at < date && $0.id != id } }
 
-    /// "11 oz over birth weight. About 1 oz a day since Mar 14." Only what the scale said: what it means is up to the pediatrician.
+    /// "+11 oz (+9.6%) from birth weight. About 1 oz a day since Mar 14." Only what the scale said: what it means is up to the pediatrician.
     func summary(born: Date?, calendar: Calendar = .current) -> String? {
         guard let latest = first else { return nil }
         var parts: [String] = []
         if let birth = atBirth(born, calendar: calendar) {
-            let gained = latest.ounces.rounded() - birth.ounces.rounded()
             if latest.id == birth.id {
                 parts.append("At birth")
             } else {
-                parts.append(gained == 0 ? "Same as birth weight" : "\(Weight.text(abs(gained))) \(gained > 0 ? "over" : "under") birth weight")
+                parts.append(latest.percent(from: birth).map { "\(latest.change(from: birth)) (\($0)) from birth weight" } ?? "Same as birth weight")
             }
         }
         // Over less than a week, one feed or diaper more or less on the scale would say more than the baby's growth.

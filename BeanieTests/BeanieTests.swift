@@ -968,6 +968,8 @@ struct DraftTests {
         #expect(all[3].change(from: birth) == "−8 oz")
         #expect(all[0].change(from: all[3]) == "+1 lb 3 oz")
         #expect(birth.change(from: birth) == "No change")
+        #expect(all.map { $0.percent(from: birth) } == ["+9.6%", "+5.3%", "+0.9%", "−7%", nil])
+        #expect(weight(228, 24).percent(from: birth) == "+100%")
         #expect(all[0].changed(since: all[1], today: date(24, 18), calendar: calendar) == "+5 oz since Saturday")
         #expect(all[0].changed(since: weight(125, 23), today: date(24, 18), calendar: calendar) == "Same as yesterday")
 
@@ -983,13 +985,13 @@ struct DraftTests {
         #expect(all.before(date(19, 12))?.ounces == 115)
         #expect(all.before(date(24, 18), except: all[0].id) == all[1])
 
-        #expect(all.summary(born: date(3, 4), calendar: calendar)?.hasPrefix("11 oz over birth weight. About 1 oz a day since ") == true)
+        #expect(all.summary(born: date(3, 4), calendar: calendar)?.hasPrefix("+11 oz (+9.6%) from birth weight. About 1 oz a day since ") == true)
         // Not counted from the days when they all lose some.
-        #expect(([weight(115, 13)] + all.suffix(2)).summary(born: date(3, 4), calendar: calendar) == "1 oz over birth weight")
+        #expect(([weight(115, 13)] + all.suffix(2)).summary(born: date(3, 4), calendar: calendar) == "+1 oz (+0.9%) from birth weight")
         #expect(all.summary(born: nil) == nil)
         // A week later, but earlier in the day.
         #expect([Weight(ounces: 122, at: date(21, 9), by: ""), Weight(ounces: 115, at: date(14, 15), by: ""), birth].summary(born: date(3, 4), calendar: calendar)?.contains("About 1 oz a day") == true)
-        #expect(Array(all.suffix(2)).summary(born: date(3, 4), calendar: calendar) == "8 oz under birth weight")
+        #expect(Array(all.suffix(2)).summary(born: date(3, 4), calendar: calendar) == "−8 oz (−7%) from birth weight")
         #expect([birth].summary(born: date(3, 4), calendar: calendar) == "At birth")
         #expect([birth].summary(born: nil) == nil)
         #expect([Weight]().summary(born: nil) == nil)

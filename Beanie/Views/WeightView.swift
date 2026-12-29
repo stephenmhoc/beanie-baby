@@ -113,12 +113,19 @@ struct WeightView: View {
     private func row(_ weight: Weight, earlier: Weight?) -> some View {
         let isAlone = store.weights.count { Calendar.current.isDate($0.at, inSameDayAs: weight.at) } == 1
         let day = weight.day(today: store.today) + (isAlone ? "" : ", \(weight.time)")
+        let birth = store.weights.atBirth(store.born)
         // Beside each other, the largest sizes would cut off the weight itself.
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 14))
         return Button { open(WeightDraft(id: weight.id, original: weight)) } label: {
             layout {
-                Text(day).font(.body.weight(.bold)).frame(maxWidth: .infinity, alignment: .leading)
-                Text(weight.id == store.weights.atBirth(store.born)?.id ? "Birth weight" : earlier.map(weight.change) ?? "")
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(day).font(.body.weight(.bold))
+                    if let birth, let percent = weight.percent(from: birth) {
+                        Text("\(percent) from birth").font(.footnote.weight(.semibold)).foregroundStyle(.quiet)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(weight.id == birth?.id ? "Birth weight" : earlier.map(weight.change) ?? "")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.quiet)
                 Text(weight.text).font(.body.weight(.heavy))
             }

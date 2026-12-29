@@ -282,6 +282,9 @@ final class BeanieUITests: XCTestCase {
         card.tap()
         XCTAssert(app.buttons["Add weight"].waitForExistence(timeout: 5))
         sleep(1)
+        // So far from the birth weight, now and at each weighing.
+        XCTAssert(app.staticTexts["−2 oz (−1.8%) from birth weight"].exists)
+        XCTAssert(app.staticTexts["−7% from birth"].exists)
         capture("81 weight")
 
         // The wheels start at the last one.
