@@ -29,9 +29,9 @@ struct QuestionsView: View {
                 Section {
                     ForEach(shown) { row($0, scroll) }
                     // In the list, so that it stays below the header.
-                    if shown.isEmpty, !questions.isEmpty {
-                        ContentUnavailableView(showsResolved ? "Nothing resolved yet" : "Nothing left to ask", systemImage: showsResolved ? "questionmark.bubble" : "checkmark.bubble")
-                            .fontDesign(.rounded)
+                    if shown.isEmpty {
+                        NoQuestions(reason: questions.isEmpty ? .noneYet : showsResolved ? .noneResolved : .allResolved)
+                            .listRowInsets(.init(top: 44, leading: 0, bottom: 24, trailing: 0))
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
                     }
@@ -41,12 +41,6 @@ struct QuestionsView: View {
             }
         }
         .readable()
-        .overlay {
-            if questions.isEmpty {
-                ContentUnavailableView("No questions yet", systemImage: "questionmark.bubble", description: Text("Add one when it comes to mind, and it’s here at the next visit."))
-                    .fontDesign(.rounded)
-            }
-        }
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .background(.ground)
@@ -127,12 +121,12 @@ struct QuestionsView: View {
     }
 
     private var header: some View {
-        let open = store.questions.count { $0.resolved == nil }, resolved = store.questions.count - open
+        let count = store.questions.count { ($0.resolved != nil) == showsResolved }
         return HStack(spacing: 8) {
             Text("Questions").font(.largeTitle.bold()).foregroundStyle(.ink).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
-            if !store.questions.isEmpty {
-                Text(showsResolved ? "\(resolved) resolved" : open == 0 ? "All resolved" : "\(open) to ask").font(.body.weight(.heavy)).foregroundStyle(.questionText).lineLimit(1).fixedSize()
+            if count > 0 {
+                Text("\(count) \(showsResolved ? "resolved" : "to ask")").font(.body.weight(.heavy)).foregroundStyle(.questionText).lineLimit(1).fixedSize()
                     .dynamicTypeSize(...DynamicTypeSize.xLarge)
             }
         }
@@ -212,6 +206,68 @@ struct QuestionsView: View {
             store.answerDrafts[question.id] = (store.answerDrafts[question.id] ?? question.answer ?? "").adding(dictation)
         }
         dictation.forget()
+    }
+}
+
+/// In place of the questions, when there are none to show.
+private struct NoQuestions: View {
+    enum Reason { case noneYet, allResolved, noneResolved }
+
+    @Environment(Store.self) private var store
+    let reason: Reason
+
+    var body: some View {
+        VStack(spacing: 22) {
+            picture.accessibilityHidden(true)
+            VStack(spacing: 6) {
+                Text(title).font(.title2.weight(.heavy)).foregroundStyle(.ink).accessibilityAddTraits(.isHeader)
+                Text(message).font(.body.weight(.medium)).foregroundStyle(.quiet).frame(maxWidth: 300)
+            }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .fontDesign(.rounded)
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var picture: some View {
+        if store.look == .cozy {
+            Image(.mascot).resizable().scaledToFit().frame(height: 106)
+                .offset(y: -4)
+                .frame(width: 164, height: 164)
+                .background(.questionTint, in: .circle)
+                .overlay(alignment: .bottomTrailing) {
+                    // Clear of her face.
+                    symbol.font(.system(size: 18, weight: .heavy)).foregroundStyle(.white)
+                        .frame(width: 40, height: 40)
+                        .background(.question, in: .circle)
+                        .padding(5)
+                        .background(.ground, in: .circle)
+                        .offset(x: 6, y: 2)
+                }
+        } else {
+            symbol.font(.system(size: 34, weight: .bold)).foregroundStyle(.questionText)
+                .frame(width: 88, height: 88)
+                .background(.questionTint, in: .circle)
+        }
+    }
+
+    private var symbol: Image { Image(systemName: reason == .allResolved ? "checkmark" : "questionmark") }
+
+    private var title: String {
+        switch reason {
+        case .noneYet: "No questions yet"
+        case .allResolved: "Nothing left to ask"
+        case .noneResolved: "Nothing resolved yet"
+        }
+    }
+
+    private var message: String {
+        switch reason {
+        case .noneYet: "Add one when it comes to mind, and it’s here at the next visit."
+        case .allResolved: "You’re all set. Add a question whenever one comes to mind."
+        case .noneResolved: "Tap the circle next to a question once it’s answered, and it moves here."
+        }
     }
 }
 

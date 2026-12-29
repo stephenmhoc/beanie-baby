@@ -400,6 +400,7 @@ final class BeanieUITests: XCTestCase {
         filter("Unresolved", in: app)
         app.buttons["Resolve Can she have a bath?"].tap()
         XCTAssert(app.staticTexts["Nothing left to ask"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["All resolved"].exists)
         XCTAssert(app.buttons["Filter: Unresolved"].isHittable)
         sleep(1)
         capture("73 all resolved")
@@ -453,6 +454,15 @@ final class BeanieUITests: XCTestCase {
         XCTAssert(app.buttons["Type a question"].waitForExistence(timeout: 5))
         sleep(1)
         capture("46 simple questions")
+        let open = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Resolve '"))
+        for left in [2, 1] {
+            open.firstMatch.tap()
+            XCTAssert(app.staticTexts["\(left) to ask"].waitForExistence(timeout: 5))
+        }
+        open.firstMatch.tap()
+        XCTAssert(app.staticTexts["Nothing left to ask"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("46 simple none left")
         app.buttons["Type a question"].tap()
         XCTAssert(app.staticTexts["New question"].waitForExistence(timeout: 5))
         sleep(1)
