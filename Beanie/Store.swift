@@ -27,6 +27,8 @@ final class Store {
     private(set) var log = Log()
     /// For the pediatrician: to ask first, then the resolved ones.
     private(set) var questions: [Question] = []
+    /// Newest first.
+    private(set) var weights: [Weight] = []
     /// Some moment today, kept current across midnight and time zones.
     private(set) var today = Date.now
     private(set) var toast: Toast?
@@ -55,6 +57,8 @@ final class Store {
     var draft: Draft?
     /// The same for a question.
     var questionDraft: QuestionDraft?
+    /// And for a weighing.
+    var weightDraft: WeightDraft?
     /// Answers begun and not saved yet, by question. They survive leaving the page.
     var answerDrafts: [UUID: String] = [:]
     /// An entry sheet is open, wherever.
@@ -520,6 +524,35 @@ final class Store {
 
     private func question(_ id: UUID) -> Question? { Question.inOrder(Question.all(in: rows(id))).first }
 
+    // MARK: Weight
+
+    @discardableResult func add(_ weight: Weight) -> Bool {
+        guard insert(weight) else { return false }
+        show("Saved \(weight.text)") { [weak self] in self?.erase(weight.id) }
+        return true
+    }
+
+    /// `original` is what the person started from, which may no longer be what's here.
+    @discardableResult func update(_ weight: Weight, from original: Weight) -> Bool {
+        // Someone deleted it meanwhile. Saving it again says it should stay.
+        guard let old = self.weight(weight.id) else { return add(weight) }
+        let new = old.applying(changesFrom: original, to: weight)
+        guard insert(new) else { return false }
+        show("Changed to \(new.text)") { [weak self] in
+            guard let self, let now = self.weight(old.id) else { return }
+            self.insert(now.applying(changesFrom: new, to: old))
+        }
+        return true
+    }
+
+    func delete(_ weight: Weight) {
+        guard let old = self.weight(weight.id) else { return }
+        erase(old.id)
+        show("Deleted \(old.text)") { [weak self] in self?.insert(old) }
+    }
+
+    private func weight(_ id: UUID) -> Weight? { Weight.inOrder(Weight.all(in: rows(id))).first }
+
     func undo() {
         undoAction?()
         dismissToast()
@@ -549,6 +582,24 @@ final class Store {
         return write(question.text.oneLine, 0, Question.kind, of: question, to: rows)
             && write(question.answer ?? "", question.resolved?.timeIntervalSinceReferenceDate ?? 0, Question.answerKind, of: question, to: rows, isNeeded: isAnswered)
             && save()
+    }
+
+    /// Also changes what's there already.
+    @discardableResult private func insert(_ weight: Weight) -> Bool {
+        var rows = rows(weight.id)
+        if rows.isEmpty {
+            guard let row = newRow(weight.id) else { return false }
+            row.kind = Weight.kind
+            rows = [row]
+        }
+        for row in rows {
+            if row.amount != weight.ounces { row.amount = weight.ounces }
+            if row.at != weight.at { row.at = weight.at }
+            if row.by != weight.by { row.by = weight.by }
+            let note = weight.isBirth ? Weight.birthNote : nil
+            if row.note != note { row.note = note }
+        }
+        return save()
     }
 
     private func place(_ entry: LogEntry) -> Bool {
@@ -651,6 +702,7 @@ final class Store {
         guard let baby else {
             log = Log()
             questions = []
+            weights = []
             publish()
             return
         }
@@ -661,6 +713,8 @@ final class Store {
         if updated != log { log = updated }
         let asked = Question.inOrder(Question.all(in: found))
         if asked != questions { questions = asked }
+        let weighed = Weight.inOrder(Weight.all(in: found))
+        if weighed != weights { weights = weighed }
         publish()
     }
 

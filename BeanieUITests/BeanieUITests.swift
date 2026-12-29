@@ -121,7 +121,9 @@ final class BeanieUITests: XCTestCase {
         XCTAssert(app.staticTexts["Changed to Formula, 3 oz"].waitForExistence(timeout: 5))
 
         app.buttons["Details"].tap()
-        XCTAssert(app.staticTexts["Days"].waitForExistence(timeout: 5))
+        // Called what the button to it says.
+        XCTAssert(app.navigationBars["Details"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Days"].exists)
         capture("6 days")
         app.navigationBars.buttons.firstMatch.tap()
 
@@ -266,6 +268,86 @@ final class BeanieUITests: XCTestCase {
         XCTAssert(app.staticTexts["5 to ask"].waitForExistence(timeout: 5))
         XCTAssert(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'When is her next shot?'")).firstMatch.waitForExistence(timeout: 5))
         XCTAssert(app.buttons["Filter: Unresolved"].exists)
+    }
+
+    func testWeight() throws {
+        try skipOnIPad()
+        let app = launch()
+        XCTAssert(app.buttons["Details"].waitForExistence(timeout: 10))
+        app.buttons["Details"].tap()
+        let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Weight'")).firstMatch
+        XCTAssert(card.waitForExistence(timeout: 5))
+        XCTAssert(card.label.contains("7 lb"))
+        capture("80 weight card")
+        card.tap()
+        XCTAssert(app.buttons["Add weight"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("81 weight")
+
+        // The wheels start at the last one.
+        app.buttons["Add weight"].tap()
+        let ounces = app.pickerWheels.element(boundBy: 1)
+        XCTAssert(ounces.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.pickerWheels.element(boundBy: 0).value as? String, "7 lb")
+        XCTAssertEqual(ounces.value as? String, "0 oz")
+        XCTAssert(app.staticTexts["Same as yesterday"].exists)
+        ounces.adjust(toPickerWheelValue: "3 oz")
+        XCTAssert(app.staticTexts["+3 oz since yesterday"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("82 weight wheels")
+        app.buttons["Save"].tap()
+        XCTAssert(app.staticTexts["Saved 7 lb 3 oz"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("83 weight saved")
+        app.buttons["Undo"].tap()
+        XCTAssert(app.staticTexts["Saved 7 lb 3 oz"].waitForNonExistence(timeout: 5))
+
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Yesterday'")).firstMatch.tap()
+        XCTAssert(app.staticTexts["Edit weight"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("84 edit weight")
+        app.buttons["Delete"].tap()
+        XCTAssert(app.staticTexts["Deleted 7 lb"].waitForExistence(timeout: 5))
+
+        // Without a birth weight, it asks for one, on the day itself.
+        XCTAssertFalse(app.buttons["Add birth weight"].exists)
+        app.swipeUp()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Birth weight'")).firstMatch.tap()
+        XCTAssert(app.staticTexts["Edit weight"].waitForExistence(timeout: 5))
+        app.buttons["Delete"].tap()
+        XCTAssert(app.buttons["Add birth weight"].waitForExistence(timeout: 5))
+        // Until it goes, the message about the delete can be over it.
+        XCTAssert(app.buttons["Undo"].waitForNonExistence(timeout: 15))
+        app.buttons["Add birth weight"].tap()
+        XCTAssert(app.staticTexts["Birth weight"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("87 birth weight")
+        XCTAssertFalse(app.buttons["Save"].isEnabled)
+        app.pickerWheels.element(boundBy: 1).adjust(toPickerWheelValue: "2 oz")
+        app.buttons["Save"].tap()
+        XCTAssert(app.buttons["Add birth weight"].waitForNonExistence(timeout: 5))
+    }
+
+    func testFirstWeight() throws {
+        try skipOnIPad()
+        let app = launch("-empty")
+        XCTAssert(app.buttons["Dad"].waitForExistence(timeout: 10))
+        app.buttons["Dad"].tap()
+        app.buttons["Start logging"].tap()
+        app.buttons["Details"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Weight'")).firstMatch.tap()
+        XCTAssert(app.staticTexts["No weights yet"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("85 no weights")
+        app.buttons["Add weight"].tap()
+        // Nothing to go by yet, so it isn't a weight until someone says so.
+        XCTAssert(app.staticTexts["Turn the wheels to set it"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Save"].isEnabled)
+        app.pickerWheels.element(boundBy: 1).adjust(toPickerWheelValue: "6 oz")
+        app.buttons["Save"].tap()
+        XCTAssert(app.staticTexts["Saved 7 lb 6 oz"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("86 first weight")
     }
 
     func testResolvingQuestions() throws {
@@ -467,6 +549,14 @@ final class BeanieUITests: XCTestCase {
         XCTAssert(app.staticTexts["New question"].waitForExistence(timeout: 5))
         sleep(1)
         capture("47 simple question")
+        app.buttons["Close"].tap()
+        XCTAssert(app.buttons["Close"].waitForNonExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Weight'")).firstMatch.tap()
+        app.buttons["Add weight"].tap()
+        XCTAssert(app.pickerWheels.firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
+        capture("48 simple weight")
         app.buttons["Close"].tap()
         XCTAssert(app.buttons["Close"].waitForNonExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()

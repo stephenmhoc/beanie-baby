@@ -228,7 +228,7 @@ private struct Pane: ViewModifier {
 }
 
 /// What an entry sheet is about, for its colours.
-enum Tone { case feed, diaper, question }
+enum Tone { case feed, diaper, question, weight }
 
 /// A soft button that gives when it's pressed. In the simple look it's flat.
 struct Pillow: ButtonStyle {
@@ -249,6 +249,7 @@ struct Pillow: ButtonStyle {
         case .feed: isFilled ? (.feed, .feedLip, .white) : (.pillow, .pillowLip, .feedText)
         case .diaper: isFilled ? (.diaper, .diaperLip, .onDiaper) : (.pillowDiaper, .pillowDiaperLip, .diaperText)
         case .question: isFilled ? (.question, .questionLip, .white) : (.pillow, .pillowQuestionLip, .questionText)
+        case .weight: isFilled ? (.weight, .weightLip, .white) : (.pillow, .pillowLip, .weightText)
         }
         return configuration.label
             .environment(\.isOnFill, isFilled)

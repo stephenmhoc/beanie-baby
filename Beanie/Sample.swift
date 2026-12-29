@@ -40,6 +40,10 @@ extension Store {
         ] as [(String, Double, String, String?)] {
             store.add(Question(text: text, at: .now - days * 86400, by: who, resolved: answer.map { _ in .now - days * 86400 + 3600 }, answer: answer))
         }
+        // Down at first, as they all are, and then up.
+        for (day, ounces) in [(0, 114), (2, 106), (4, 107), (6, 109), (8, 112)] as [(Double, Double)] {
+            store.add(Weight(ounces: ounces, at: .now - (9 - day) * 86400 + 60, by: day < 3 ? "Mom" : "Dad", isBirth: day == 0))
+        }
         store.dismissToast()
         return store
     }

@@ -6,6 +6,7 @@ struct DaysView: View {
     var body: some View {
         List {
             Section { NavigationLink(value: Page.questions) { QuestionsCard() }.listRowBackground(Color.card) }
+            Section { NavigationLink(value: Page.weight) { WeightCard() }.listRowBackground(Color.card) }
             Section {
                 if store.log.days.isEmpty { ContentUnavailableView("No days yet", systemImage: "calendar").listRowBackground(Color.clear) }
                 ForEach(store.log.days) { day in
@@ -20,7 +21,7 @@ struct DaysView: View {
         .readable()
         .scrollContentBackground(.hidden)
         .background(.ground)
-        .navigationTitle("Days")
+        .navigationTitle("Details")
         .toolbarTitleDisplayMode(.inlineLarge)
     }
 }

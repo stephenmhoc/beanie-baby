@@ -908,6 +908,107 @@ struct DraftTests {
         #expect(store.questions.map(\.text) == ["Vitamin D drops?"])
     }
 
+    @Test func weightsStayOutOfTheLog() throws {
+        store.add(LogEntry(kind: .pee, at: .now, by: "Dad"))
+        let day = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let first = Weight(ounces: 114, at: day, by: "Mom"), second = Weight(ounces: 106, at: day + 2 * 86400, by: "Dad")
+        store.add(first)
+        #expect(store.toast?.message == "Saved 7 lb 2 oz")
+        store.add(second)
+        #expect(store.weights == [second, first])
+        // Among the diapers it would be counted as one. Versions from before there were weights skip it.
+        #expect(store.log.entries.map(\.kind) == [.pee])
+        #expect(store.log.days.map(\.diapers) == [1])
+        #expect(store.questions.isEmpty)
+        #expect(Kind(rawValue: Weight.kind) == nil)
+
+        var changed = second
+        changed.ounces = 107
+        store.update(changed, from: second)
+        #expect(store.toast?.message == "Changed to 6 lb 11 oz")
+        #expect(store.weights == [changed, first])
+        store.undo()
+        #expect(store.weights == [second, first])
+
+        store.delete(first)
+        #expect(store.toast?.message == "Deleted 7 lb 2 oz")
+        #expect(store.weights == [second])
+        store.undo()
+        #expect(store.weights == [second, first])
+
+        var birth = first
+        birth.isBirth = true
+        store.update(birth, from: first)
+        #expect(store.weights == [second, birth])
+        #expect(store.weights.atBirth(nil) == birth)
+    }
+
+    @Test func twoPeopleCanChangeOneWeight() throws {
+        let original = Weight(ounces: 114, at: Date(timeIntervalSinceReferenceDate: 800_000_000), by: "Mom")
+        store.add(original)
+        var dads = original, moms = original
+        dads.ounces = 116
+        store.update(dads, from: original)
+        // Opened before that arrived.
+        moms.at += 3600
+        store.update(moms, from: original)
+        #expect(store.weights == [Weight(id: original.id, ounces: 116, at: moms.at, by: "Mom")])
+        // Deleted by one while the other changed it.
+        store.delete(original)
+        #expect(try store.context.count(for: Entry.fetchRequest()) == 0)
+        store.update(moms, from: original)
+        #expect(store.weights == [moms])
+    }
+
+    @Test func weightsReadTheWayPeopleSayThem() {
+        #expect([125, 112, 15, 124.6].map(Weight.text) == ["7 lb 13 oz", "7 lb", "15 oz", "7 lb 13 oz"])
+        func weight(_ ounces: Double, _ day: Int) -> Weight { Weight(ounces: ounces, at: date(day, 12), by: "Mom") }
+        let birth = weight(114, 3), all = [weight(125, 24), weight(120, 19), weight(115, 14), weight(106, 5), birth]
+        #expect(all[0].change(from: all[1]) == "+5 oz")
+        #expect(all[3].change(from: birth) == "−8 oz")
+        #expect(all[0].change(from: all[3]) == "+1 lb 3 oz")
+        #expect(birth.change(from: birth) == "No change")
+        #expect(all[0].changed(since: all[1], today: date(24, 18), calendar: calendar) == "+5 oz since Saturday")
+        #expect(all[0].changed(since: weight(125, 23), today: date(24, 18), calendar: calendar) == "Same as yesterday")
+
+        #expect(weight(116, 24).changed(since: Weight(ounces: 114, at: date(24, 8), by: ""), today: date(24, 18), calendar: calendar).hasPrefix("+2 oz since "))
+        #expect(!weight(116, 24).changed(since: Weight(ounces: 114, at: date(24, 8), by: ""), today: date(24, 18), calendar: calendar).contains("today"))
+        // In another time zone it may be another day, and then it's still the birth weight.
+        let marked = Weight(ounces: 114, at: date(3, 21), by: "", isBirth: true)
+        #expect([weight(106, 5), marked].atBirth(date(4, 2), calendar: calendar) == marked)
+        // Later that day doesn't make it another birth weight.
+        #expect(([weight(113, 4)] + [Weight(ounces: 112, at: date(3, 20), by: ""), birth]).atBirth(date(3, 4), calendar: calendar) == birth)
+        #expect(all.atBirth(date(2, 4), calendar: calendar) == nil)
+        #expect(all.atBirth(nil) == nil)
+        #expect(all.before(date(19, 12))?.ounces == 115)
+        #expect(all.before(date(24, 18), except: all[0].id) == all[1])
+
+        #expect(all.summary(born: date(3, 4), calendar: calendar)?.hasPrefix("11 oz over birth weight. About 1 oz a day since ") == true)
+        // Not counted from the days when they all lose some.
+        #expect(([weight(115, 13)] + all.suffix(2)).summary(born: date(3, 4), calendar: calendar) == "1 oz over birth weight")
+        #expect(all.summary(born: nil) == nil)
+        // A week later, but earlier in the day.
+        #expect([Weight(ounces: 122, at: date(21, 9), by: ""), Weight(ounces: 115, at: date(14, 15), by: ""), birth].summary(born: date(3, 4), calendar: calendar)?.contains("About 1 oz a day") == true)
+        #expect(Array(all.suffix(2)).summary(born: date(3, 4), calendar: calendar) == "8 oz under birth weight")
+        #expect([birth].summary(born: date(3, 4), calendar: calendar) == "At birth")
+        #expect([birth].summary(born: nil) == nil)
+        #expect([Weight]().summary(born: nil) == nil)
+    }
+
+    @Test func weightChartHasRoundNumbers() {
+        #expect(WeightChart.scale([114, 106, 125]) == [104, 112, 120, 128])
+        #expect(WeightChart.scale([112]) == [104, 112, 120])
+        #expect(WeightChart.scale([114, 330]) == [64, 128, 192, 256, 320, 384])
+        #expect([104, 112].map(WeightChart.pounds) == ["6½", "7"])
+        #expect(WeightChart.days([date(3, 12), date(24, 9)], calendar: calendar) == [date(13, 9), date(24, 9)])
+        #expect(WeightChart.days([date(4, 12), date(24, 9)], calendar: calendar) == [date(4, 12), date(14, 9), date(24, 9)])
+        #expect(WeightChart.days([date(3, 12), date(4, 9)], calendar: calendar) == [date(3, 12), date(4, 9)])
+        // Late one evening, and early in the morning two days on: the day between would be over the first.
+        #expect(WeightChart.days([date(3, 23), date(5, 1)], calendar: calendar) == [date(3, 23), date(5, 1)])
+        #expect(WeightChart.days([date(3, 12), date(3, 18)], calendar: calendar) == [date(3, 18)])
+        for length in 1...60 { #expect(WeightChart.days([date(1, 12), date(1, 12) + Double(length) * 86400], calendar: calendar).count <= 3) }
+    }
+
     @Test func whatIsLeftToAskComesFirst() {
         func question(_ text: String, _ day: Int, resolved: Int? = nil) -> Question {
             Question(text: text, at: date(day, 12), by: "Mom", resolved: resolved.map { date($0, 12) })

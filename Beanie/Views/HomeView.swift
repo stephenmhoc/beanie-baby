@@ -2,13 +2,14 @@ import SwiftUI
 
 /// What opens on top of today, or beside it.
 enum Page: Hashable {
-    case days, day(Date), questions
+    case days, day(Date), questions, weight
 
     @MainActor @ViewBuilder var view: some View {
         switch self {
         case .days: DaysView()
         case .day(let date): DayView(date: date)
         case .questions: QuestionsView()
+        case .weight: WeightView()
         }
     }
 }
@@ -51,6 +52,7 @@ struct HomeView: View {
         // Out here, because a column can go away while something is being entered.
         .entrySheet($store.draft)
         .questionSheet($store.questionDraft)
+        .weightSheet($store.weightDraft)
     }
 }
 
