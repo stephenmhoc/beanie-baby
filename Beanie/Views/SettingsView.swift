@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var myName = ""
     @State private var people: [Store.Person] = []
     @State private var invite: Store.Invite?
+    @State private var exported: ExportedFile?
     @State private var asksToRemove = false
     /// The baby's name when this opened, so an unedited field can't undo someone else's change.
     @State private var loadedName = ""
@@ -84,6 +85,21 @@ struct SettingsView: View {
                     NavigationLink("Import from Notes") { ImportView { dismiss() } }
                         .font(.body.bold())
                         .fontDesign(.rounded)
+                    if !store.isGuest {
+                        Button(action: export) {
+                            HStack {
+                                Text("Export all data").foregroundStyle(store.hasSomethingToExport ? .ink : .quiet)
+                                Spacer()
+                                Image(systemName: "square.and.arrow.up").foregroundStyle(.quiet).accessibilityHidden(true)
+                            }
+                        }
+                        .font(.body.bold())
+                        .fontDesign(.rounded)
+                        // An invite on its way couldn't open over this one's share sheet, and would be lost.
+                        .disabled(!store.hasSomethingToExport || isWorking)
+                    }
+                } footer: {
+                    if !store.isGuest { Text("Export makes a CSV file of everything in the log, for Numbers, Excel or Google Sheets.").fontWeight(.medium) }
                 }
                 .listRowBackground(Color.card)
                 Section {
@@ -166,7 +182,11 @@ struct SettingsView: View {
         // Closing this never withdraws the link: apps don't reliably say whether it was sent, and
         // withdrawing one that was would lock that person out. Unused ones are listed, to swipe away.
         .sheet(item: $invite, onDismiss: { people = store.people() }) { invite in
-            ShareSheet(invite: invite) { self.invite = nil }
+            ShareSheet(item: InviteCard(invite: invite)) { self.invite = nil }
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(item: $exported) { file in
+            ShareSheet(item: file.url) { exported = nil }
             .presentationDetents([.medium, .large])
         }
     }
@@ -239,6 +259,13 @@ struct SettingsView: View {
         }
     }
 
+    private func export() {
+        // A name or birth date that was only just filled in belongs in it too.
+        saveNames()
+        problem = nil
+        do { exported = ExportedFile(url: try store.export()) } catch { problem = "The file couldn’t be made. Please try again." }
+    }
+
     private func sync() {
         saveNames()
         syncProblem = nil
@@ -279,12 +306,17 @@ struct SettingsView: View {
     }
 }
 
+private struct ExportedFile: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
 private struct ShareSheet: UIViewControllerRepresentable {
-    let invite: Store.Invite
+    let item: Any
     let onFinish: @MainActor @Sendable () -> Void
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        let sheet = UIActivityViewController(activityItems: [InviteCard(invite: invite)], applicationActivities: nil)
+        let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
         // Whichever app was picked may answer on any thread.
         sheet.completionWithItemsHandler = { @Sendable [onFinish] _, _, _, _ in
             Task { @MainActor in onFinish() }

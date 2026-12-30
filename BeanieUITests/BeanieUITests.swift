@@ -733,6 +733,19 @@ final class BeanieUITests: XCTestCase {
         capture("15 imported")
     }
 
+    func testExports() throws {
+        try skipOnIPad()
+        let app = launch()
+        XCTAssert(app.buttons["Settings"].waitForExistence(timeout: 10))
+        app.buttons["Settings"].tap()
+        XCTAssert(app.textFields["Baby’s name"].waitForExistence(timeout: 5))
+        tapSetting("Export all data", in: app)
+        // The share sheet, with the file's name on it.
+        XCTAssert(app.otherElements["ActivityListView"].waitForExistence(timeout: 10))
+        sleep(1)
+        capture("80 export")
+    }
+
     func testFirstLaunch() {
         let app = launch("-empty")
         XCTAssert(app.buttons["Dad"].waitForExistence(timeout: 10))

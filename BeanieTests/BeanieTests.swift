@@ -767,6 +767,53 @@ struct DraftTests {
     }
 }
 
+struct ExportTests {
+    private func lines(_ export: Export) -> [String] { export.csv.components(separatedBy: "\r\n") }
+
+    @Test func putsEverythingInOneTable() {
+        let log = Log([
+            LogEntry(kind: .left, amount: 15, at: date(26, 15, 10), by: "Mom", note: "Bad latch, Sleepy"),
+            LogEntry(kind: .formula, amount: 0.1, at: date(26, 15, 10), by: "Dad"),
+            LogEntry(kind: .handFed, at: date(27, 0, 5), by: "Dad"),
+            LogEntry(kind: .both, at: date(26, 16), by: "Dad", note: "Tar"),
+        ], born: date(25, 9, 30), calendar: calendar)
+        let weights = [Weight(ounces: 106.5, at: date(28, 9), by: "Dad"), Weight(ounces: 114, at: date(25, 9, 31), by: "Mom", isBirth: true)]
+        let questions = [
+            Question(text: "Is this okay?", at: date(26, 20), by: "Mom"),
+            Question(text: "Can we call at night?", at: date(26, 19), by: "Dad", resolved: date(28, 10), answer: "Yes, \"any time\""),
+        ]
+        var export = Export(log: log, questions: questions, weights: weights, babyName: "Beanie", unit: .oz, timeZone: calendar.timeZone)
+        #expect(lines(export) == [
+            "\u{FEFF}Date,Time,Category,Details,Minutes,Hand fed (oz),Weight (oz),Note,Logged by,Answer,Resolved",
+            "2026-12-25,09:30,Born,Beanie,,,,,,,",
+            "2026-12-25,09:31,Weight,\"7 lb 2 oz, birth weight\",,,114,,Mom,,",
+            "2026-12-26,15:10,Feed,Left,15,,,\"Bad latch, Sleepy\",Mom,,",
+            "2026-12-26,15:10,Feed,Formula,,0.1,,,Dad,,",
+            "2026-12-26,16:00,Diaper,Pee and poop,,,,Tar,Dad,,",
+            "2026-12-26,19:00,Question,Can we call at night?,,,,,Dad,\"Yes, \"\"any time\"\"\",2026-12-28 10:00",
+            "2026-12-26,20:00,Question,Is this okay?,,,,,Mom,,",
+            "2026-12-27,00:05,Feed,Hand fed,,,,,Dad,,",
+            "2026-12-28,09:00,Weight,6 lb 11 oz,,,106.5,,Dad,,",
+            "",
+        ])
+        export.unit = .ml
+        #expect(lines(export)[0].contains("Hand fed (ml)"))
+        #expect(lines(export)[4] == "2026-12-26,15:10,Feed,Formula,,3,,,Dad,,")
+    }
+
+    @Test func wordsStayWords() {
+        func note(_ note: String) -> String {
+            let csv = Export(log: Log([LogEntry(kind: .pee, at: date(26, 1), by: "Dad", note: note)]), questions: [], weights: [], babyName: "", unit: .oz, timeZone: calendar.timeZone).csv
+            return String(csv.split(separator: "Pee,,,,")[1].dropLast(",Dad,,\r\n".count))
+        }
+        #expect(note("Größe 🍼") == "Größe 🍼")
+        #expect(note("one\ntwo") == "\"one\ntwo\"")
+        #expect(note("one\r\ntwo") == "\"one\r\ntwo\"")
+        #expect(note("=1+1") == "'=1+1")
+        #expect(note("- fussy, then slept") == "\"'- fussy, then slept\"")
+    }
+}
+
 @MainActor struct StoreTests {
     let store: Store = {
         let store = Store(inMemory: true, defaults: UserDefaults(suiteName: UUID().uuidString)!)
@@ -836,6 +883,19 @@ struct DraftTests {
         store.undo()
         #expect(store.log.entries == [before])
         #expect(store.toast == nil)
+    }
+
+    @Test func exportsToAFile() throws {
+        #expect(!store.hasSomethingToExport)
+        store.add(LogEntry(kind: .pee, at: .now, by: "Dad"))
+        #expect(store.hasSomethingToExport)
+        store.rename(baby: "A/B \"C\"")
+        let file = try store.export(now: Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: 12))!)
+        #expect(file.lastPathComponent == "A-B -C-’s log 2026-12-26.csv")
+        #expect(try String(contentsOf: file, encoding: .utf8).contains(",Diaper,Pee,"))
+        // Only the latest is kept.
+        let next = try store.export(now: date(28, 12))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: next.deletingLastPathComponent().path) == [next.lastPathComponent])
     }
 
     @Test func questionsStayOutOfTheLog() throws {
