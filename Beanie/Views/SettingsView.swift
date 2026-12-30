@@ -85,21 +85,19 @@ struct SettingsView: View {
                     NavigationLink("Import from Notes") { ImportView { dismiss() } }
                         .font(.body.bold())
                         .fontDesign(.rounded)
-                    if !store.isGuest {
-                        Button(action: export) {
-                            HStack {
-                                Text("Export all data").foregroundStyle(store.hasSomethingToExport ? .ink : .quiet)
-                                Spacer()
-                                Image(systemName: "square.and.arrow.up").foregroundStyle(.quiet).accessibilityHidden(true)
-                            }
+                    Button(action: export) {
+                        HStack {
+                            Text("Export all data").foregroundStyle(store.hasSomethingToExport ? .ink : .quiet)
+                            Spacer()
+                            Image(systemName: "square.and.arrow.up").foregroundStyle(.quiet).accessibilityHidden(true)
                         }
-                        .font(.body.bold())
-                        .fontDesign(.rounded)
-                        // An invite on its way couldn't open over this one's share sheet, and would be lost.
-                        .disabled(!store.hasSomethingToExport || isWorking)
                     }
+                    .font(.body.bold())
+                    .fontDesign(.rounded)
+                    // An invite on its way couldn't open over this one's share sheet, and would be lost.
+                    .disabled(!store.hasSomethingToExport || isWorking)
                 } footer: {
-                    if !store.isGuest { Text("Export makes a CSV file of everything in the log, for Numbers, Excel or Google Sheets.").fontWeight(.medium) }
+                    Text("Export makes a CSV file of everything in the log, for Numbers, Excel or Google Sheets.").fontWeight(.medium)
                 }
                 .listRowBackground(Color.card)
                 Section {
