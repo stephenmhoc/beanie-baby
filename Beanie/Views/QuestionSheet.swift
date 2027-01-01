@@ -140,6 +140,7 @@ struct QuestionSheet: View {
                     .frame(maxWidth: .infinity, minHeight: 108, alignment: .topLeading)
                     .contentShape(.rect)
                     .onTapGesture { isTyping = true }
+                    .staysInSight()
                     // A field that grows takes Return as a new line. Here it means done.
                     .onChange(of: text) {
                         guard text.contains(where: \.isNewline) else { return }

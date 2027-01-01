@@ -676,6 +676,13 @@ final class BeanieUITests: XCTestCase {
         capture("56 landscape note")
         XCTAssert(app.buttons["Save"].isHittable)
         assertClear(words, of: app.buttons["Save"])
+        // Nor does it end up under Save when the keyboard grows while it's being written in.
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        capture("56 landscape note again")
+        assertClear(words, of: app.buttons["Save"])
         app.buttons["Close"].tap()
         XCTAssert(app.buttons["Close"].waitForNonExistence(timeout: 5))
         app.buttons["Settings"].tap()

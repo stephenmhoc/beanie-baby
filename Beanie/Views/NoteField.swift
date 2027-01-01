@@ -96,6 +96,7 @@ struct NoteField: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                     .background(fill, in: .rect(cornerRadius: 18))
+                    .staysInSight()
                     // A field that grows takes Return as a new line. Here it means done.
                     .onChange(of: note.words) {
                         guard note.words.contains(where: \.isNewline) else { return }

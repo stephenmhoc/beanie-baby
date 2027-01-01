@@ -7,6 +7,17 @@ extension View {
     }
 }
 
+private let writingID = "writing"
+
+private extension FocusedValues {
+    @Entry var isWriting: Bool?
+}
+
+extension View {
+    /// For a sheet's text field: in sight for as long as it's being written in.
+    func staysInSight() -> some View { id(writingID).focusedValue(\.isWriting, true) }
+}
+
 /// Without the system's animation, because the blanket has its own.
 @MainActor func instantly(_ change: () -> Void) {
     var transaction = Transaction()
@@ -41,8 +52,17 @@ struct Blanket<Header: View, Content: View, Footer: View>: View {
     @State private var isTuckedIn = false
     @State private var pull: CGFloat = 0
     @GestureState private var isPulling = false
+    @FocusedValue(\.isWriting) private var isWriting
 
     var body: some View {
+        ScrollViewReader { scroll in
+            sheetOverDim
+                // The system only does this when writing begins. Turning an iPad makes its keyboard larger after that, and so does one that comes back.
+                .onChange(of: room) { if isWriting == true { withAnimation { scroll.scrollTo(writingID) } } }
+        }
+    }
+
+    private var sheetOverDim: some View {
         ZStack(alignment: .bottom) {
             Color.dim
                 .ignoresSafeArea()
